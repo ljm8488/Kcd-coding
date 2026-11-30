@@ -22,10 +22,27 @@ def _cell(row: list, i: int) -> str:
     return str(row[i]) if len(row) > i and isinstance(row[i], str) else ""
 
 
-def browse(rows: list, q: str = "", field: str = "all", letter: str = "") -> list[list]:
+def digits_of(code) -> int:
+    """코드 자릿수 — 알파벳을 포함하고 점은 빼고 센다 (A00 = 3 · A00.0 = 4 · A00.00 = 5)"""
+    return len(str(code).strip().rstrip("*†+").replace(".", ""))
+
+
+def digit_options(rows: list) -> dict[int, str]:
+    """데이터에 실제로 있는 자릿수만 고를 수 있게 — {자릿수: 안내 문구}"""
+    count: dict[int, int] = {}
+    for r in rows:
+        count[digits_of(r[0])] = count.get(digits_of(r[0]), 0) + 1
+    out = {0: "전체"}
+    for n in sorted(count):
+        shape = "A" + "0" * min(n - 1, 2) + ("." + "0" * (n - 3) if n > 3 else "")
+        out[n] = f"{n}자리 ({shape}) · {count[n]:,}건"
+    return out
+
+
+def browse(rows: list, q: str = "", field: str = "all", letter: str = "", digits: int = 0) -> list[list]:
     """저장된 행에서 조건에 맞는 것만 (저장된 순서 그대로).
     코드는 앞에서부터 일치(점은 있어도 없어도 같음), 이름은 띄어 쓴 낱말이 모두 들어 있어야 한다."""
-    out = [r for r in rows if not letter or str(r[0]).upper().startswith(letter)]
+    out = [r for r in rows if (not letter or str(r[0]).upper().startswith(letter)) and (not digits or digits_of(r[0]) == digits)]
     q = (q or "").strip()
     if not q:
         return out
@@ -59,7 +76,7 @@ def kcd_list_page() -> None:
         return
     layout("kcdlist")
     data = {"m": store.kcd_master()}
-    st = {"q": "", "field": "all", "letter": "", "page": 1, "per": PER_PAGE[0], "hits": []}
+    st = {"q": "", "field": "all", "letter": "", "digits": 0, "page": 1, "per": PER_PAGE[0], "hits": []}
 
     ui.add_css(""".kcm-kt{width:100%;border-collapse:collapse;font-size:13.5px}
 .kcm-kt th{position:sticky;top:0;background:var(--surface-2);text-align:left;font-size:12px;color:var(--muted);padding:8px 10px;border-bottom:1px solid var(--color-divider)}
@@ -89,9 +106,11 @@ def kcd_list_page() -> None:
                     ui.icon("search")
                 field_sel = ui.select(FIELDS, value="all", label="찾을 항목").props("outlined dense").style("min-width:230px")
                 letter_sel = ui.select({"": "전체"}, value="", label="코드 첫 글자").props("outlined dense").style("min-width:120px")
+                digit_sel = ui.select({0: "전체"}, value=0, label="자릿수").props("outlined dense").style("min-width:220px")
                 per_sel = ui.select({n: f"{n}줄씩" for n in PER_PAGE}, value=PER_PAGE[0]).props("outlined dense").style("min-width:100px")
             ui.label("저장된 글자에 검색어가 그대로 들어 있는 항목만 나옵니다. 용어 사전 풀이 · AI 해석 · 비슷한 말 찾기는 사용하지 않습니다.") \
                 .classes("text-muted").style("font-size:11.5px")
+            ui.label("자릿수는 알파벳을 포함하고 점(.)은 빼고 셉니다.").classes("text-muted").style("font-size:11.5px;margin-top:-6px")
         verify_box = ui.column().classes("w-full gap-0")
         with ui.row().classes("w-full items-center justify-between"):
             total_lbl = ui.label("").style("font-size:13px;font-weight:600")
@@ -107,6 +126,8 @@ def kcd_list_page() -> None:
         cnt_lbl.set_text(f"전체 {len(r):,}건 · 한글명 {sum(1 for x in r if _cell(x, 1)):,}건 · 영문명 {sum(1 for x in r if _cell(x, 2)):,}건")
         letters = sorted({str(x[0])[:1].upper() for x in r if x and x[0]})
         letter_sel.set_options({"": "전체", **{c: c for c in letters}}, value=st["letter"] if st["letter"] in letters else "")
+        opts = digit_options(r)
+        digit_sel.set_options(opts, value=st["digits"] if st["digits"] in opts else 0)
 
     def draw() -> None:
         hits, per = st["hits"], st["per"]
@@ -148,7 +169,7 @@ def kcd_list_page() -> None:
 
     async def apply() -> None:
         st["rid"] = rid = st.get("rid", 0) + 1
-        hits = await run.io_bound(browse, rows(), st["q"], st["field"], st["letter"])
+        hits = await run.io_bound(browse, rows(), st["q"], st["field"], st["letter"], st["digits"])
         if st["rid"] != rid:
             return
         st["hits"], st["page"] = hits, 1
@@ -178,6 +199,7 @@ def kcd_list_page() -> None:
     q_in.on_value_change(setter("q"))
     field_sel.on_value_change(setter("field"))
     letter_sel.on_value_change(setter("letter"))
+    digit_sel.on_value_change(setter("digits"))
     per_sel.on_value_change(setter("per"))
     pager.on_value_change(on_page)
     st["hits"] = rows()

@@ -9,7 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app import export, kcd_gate, pii, terms, work  # noqa: E402
-from app.phase8 import browse, exact_code  # noqa: E402
+from app.phase8 import browse, digit_options, exact_code  # noqa: E402
 from app.search import KcdIndex  # noqa: E402
 
 
@@ -143,6 +143,9 @@ def test_kcd_list_shows_only_stored_text():
     assert browse(SAMPLE, "전립선암") == []                      # 사전 풀이를 하지 않는다
     assert [r[0] for r in browse(SAMPLE, "전립선 악성")] == ["C61"]
     assert all(r[0].startswith("C") for r in browse(SAMPLE, "", letter="C"))
+    assert [r[0] for r in browse(SAMPLE, "J18", digits=3)] == ["J18"] and [r[0] for r in browse(SAMPLE, "", digits=4)] == ["J18.9", "T93.1"]
+    opts = digit_options(SAMPLE + [["A00.00", "x"]])
+    assert list(opts) == [0, 3, 4, 5] and opts[3] == "3자리 (A00) · 7건" and "A00.00" in opts[5]
     assert exact_code(SAMPLE, "j189")[1][0] == "J18.9" and exact_code(SAMPLE, "J18.8") == (True, None) and exact_code(SAMPLE, "폐렴") == (False, None)
 
 
