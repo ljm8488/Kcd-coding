@@ -11,7 +11,7 @@ from .main import get_index, layout, require_login, user
 from .search import norm
 
 CSS = """
-.kcm-drow{display:grid;grid-template-columns:minmax(120px,1.1fr) minmax(0,2fr) 150px max-content;gap:10px;align-items:center;
+.kcm-drow{display:grid;grid-template-columns:minmax(120px,1.1fr) minmax(0,2fr) 150px 190px;gap:10px;align-items:center;
   padding:9px 12px;border-bottom:1px solid var(--color-divider);width:100%;box-sizing:border-box}
 .kcm-drow.head{font-size:11px;color:var(--muted);font-weight:600;background:var(--surface-2);border-radius:8px 8px 0 0}
 .kcm-drow .alt{display:inline-block;margin:2px 4px 2px 0;padding:1px 8px;border-radius:999px;font-size:12px;background:var(--a200);
@@ -40,7 +40,7 @@ def dict_page() -> None:
             with ui.row().classes("items-center justify-between w-full"):
                 ui.label("못 찾은 검색어").classes("kicker")
                 ui.label("결과가 없거나 일부만 맞았던 검색어 · 많이 검색된 순").classes("text-muted").style("font-size:12px")
-            miss_box = ui.column().classes("w-full gap-0")
+            miss_box = ui.column().classes("w-full gap-0").props('data-kcm-grid="dict-missed" data-kcm-min="761"')
 
         # ───────── 등록된 용어
         with ui.column().classes("kcm-card w-full gap-2"):
@@ -48,14 +48,14 @@ def dict_page() -> None:
                 ui.label("등록된 용어").classes("kicker")
                 ui.button("용어 추가", icon="add", on_click=lambda: edit_dialog("", [])).props("unelevated no-caps dense color=primary")
             q_inp = ui.input(placeholder="입력어·공식 명칭으로 찾기").props("dense outlined clearable").classes("w-full")
-            ent_box = ui.column().classes("w-full gap-0")
+            ent_box = ui.column().classes("w-full gap-0").props('data-kcm-grid="dict-entries" data-kcm-min="761"')
 
         # ───────── 내장 사전
         with ui.column().classes("kcm-card w-full gap-2"):
             ui.label("내장 사전 (읽기 전용)").classes("kicker")
             ui.label(f"기본 제공 {len(lexicon.LEX):,}개 입력어. 같은 입력어를 위에서 등록하면 등록한 내용이 먼저 적용됩니다.").classes("text-muted").style("font-size:12px")
             b_inp = ui.input(placeholder="내장 사전에서 찾기 (예: 디스크, htn)").props("dense outlined clearable").classes("w-full")
-            built_box = ui.column().classes("w-full gap-0")
+            built_box = ui.column().classes("w-full gap-0").props('data-kcm-grid="dict-built" data-kcm-min="761"')
 
     def alts_html(alts: list[str]) -> str:
         bad = set(dic.missing_codes(alts))                 # KCD 데이터에 없는 코드는 보여 주지 않는다
@@ -69,11 +69,11 @@ def dict_page() -> None:
             if not m:
                 ui.label("기록된 검색어가 없습니다. 사용자가 검색해서 못 찾은 말이 여기에 쌓입니다.").classes("text-muted").style("font-size:13px;padding:8px")
                 return
-            with ui.element("div").classes("kcm-drow head"):
+            with ui.element("div").classes("kcm-drow head kcm-gr kcm-gh"):
                 for t in ("검색어", "횟수", "마지막", ""):
                     ui.label(t)
             for q, v in m[:50]:
-                with ui.element("div").classes("kcm-drow"):
+                with ui.element("div").classes("kcm-drow kcm-gr"):
                     ui.label(q).style("font-weight:700")
                     ui.label(f"{v.get('n', 1)}회").classes("text-muted").style("font-size:12px")
                     ui.label(v.get("last", "")).classes("text-muted").style("font-size:12px")
@@ -99,11 +99,11 @@ def dict_page() -> None:
             if not items:
                 ui.label("등록된 용어가 없습니다." if not f else "맞는 용어가 없습니다.").classes("text-muted").style("font-size:13px;padding:8px")
                 return
-            with ui.element("div").classes("kcm-drow head"):
+            with ui.element("div").classes("kcm-drow head kcm-gr kcm-gh"):
                 for t in ("입력어", "공식 명칭 · 코드", "등록", ""):
                     ui.label(t)
             for k, v in items[:200]:
-                with ui.element("div").classes("kcm-drow"):
+                with ui.element("div").classes("kcm-drow kcm-gr"):
                     ui.label(k).style("font-weight:700")
                     ui.html(alts_html(v.get("alts", [])))
                     ui.label(f"{v.get('src', '')} · {v.get('by', '')} · {v.get('at', '')}").classes("text-muted").style("font-size:11px")
@@ -182,8 +182,12 @@ def dict_page() -> None:
             hit = [(k, v) for k, v in lexicon.LEX.items() if f in k or any(f in norm(a) for a in v)][:30]
             if not hit:
                 ui.label("내장 사전에 없는 말입니다.").classes("text-muted").style("font-size:12px;padding:6px")
+            else:
+                with ui.element("div").classes("kcm-drow head kcm-gr kcm-gh"):
+                    for t_ in ("입력어", "공식 명칭 · 코드", "", ""):
+                        ui.label(t_)
             for k, v in hit:
-                with ui.element("div").classes("kcm-drow"):
+                with ui.element("div").classes("kcm-drow kcm-gr"):
                     ui.label(k).style("font-weight:700")
                     ui.html(alts_html(v))
                     ui.label("")

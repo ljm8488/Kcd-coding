@@ -772,7 +772,7 @@ window.kcmSnip=function(){
                     ui.label("보기 방식").classes("kcm-seglbl")
                     seg_group({"card": ("view_module", "카드형"), "list": ("view_list", "요약 목록")}, app.storage.user.get("ai_view", "card"),
                               set_ai_view, "눌러서 코드 후보를 카드(근거 포함) 또는 한 줄 요약 목록으로 바꿔 봅니다")
-                out = ui.column().classes("w-full gap-2 kcm-scroll")
+                out = ui.column().classes("w-full gap-2 kcm-scroll").props('data-kcm-grid="nlp-codes"')
                 with out:
                     ui.html('<div class="kcm-empty"><span style="font-size:26px">✦</span>‘AI 해석 실행’을 누르면<br>KCD 코드 후보가 여기에 나타납니다.</div>')
             # ── ② 원문 해석 문서 — 원문 그대로 두고 의학용어·약어 옆에 한글 해석을 붙여 보여 준다 (용어표는 아래에 접어 둠)
@@ -792,9 +792,9 @@ window.kcmSnip=function(){
                         "줄 전체를 자연스러운 한글 문장으로 번역합니다(약 3~5초). 번역은 AI가 만든 참고용이며 줄 옆에 'AI' 표시가 붙습니다. 평소에는 용어를 한글로 바꿔 쓴 줄을 바로 보여 줍니다.")
                 with ui.column().classes("kcm-card w-full gap-2 kcm-scroll") as terms_panel:
                     terms_status = ui.label("").classes("text-muted").style("font-size:12px")
-                    doc_view = ui.html("").classes("kcm-docview w-full")
+                    doc_view = ui.html("").classes("kcm-docview w-full").props('data-kcm-grid="nlp-side"')
                 with ui.expansion("용어 · 약어 표", icon="table_rows").props("dense").classes("kcm-more w-full") as terms_exp:
-                    terms_box = ui.column().classes("w-full gap-0")
+                    terms_box = ui.column().classes("w-full gap-0").props('data-kcm-grid="nlp-terms"')
         col_terms.move(split_el, target_index=0)
         body_card.move(split_el, target_index=0)
 
@@ -894,11 +894,11 @@ window.kcmSnip=function(){
                     ui.html('<div class="kcm-empty" style="width:100%">아직 해석된 용어가 없습니다.</div>')
                     return
                 grid = "display:grid;grid-template-columns:minmax(64px,100px) 52px minmax(0,1fr) 78px;gap:10px;align-items:start;padding:8px 4px;border-bottom:1px solid var(--color-divider)"
-                with ui.element("div").classes("text-muted w-full").style(grid + ";font-size:11px;letter-spacing:.06em"):
+                with ui.element("div").classes("text-muted w-full kcm-gr kcm-gh").style(grid + ";font-size:11px;letter-spacing:.06em"):
                     for h in ("용어 · 약어", "구분", "해석 (표준 한글 용어)", "출처"):
                         ui.label(h)
                 for r in rows:
-                    with ui.element("div").classes("w-full").style(grid):
+                    with ui.element("div").classes("w-full kcm-gr").style(grid):
                         ui.label(r["term"]).classes("mono").style("font-weight:700;color:var(--accent-hi);overflow-wrap:anywhere")
                         ui.html(f'<span class="kcm-chip {"" if r["kind"] == "약어" else "off"}">{html.escape(r["kind"])}</span>')
                         with ui.column().classes("gap-0").style("min-width:0"):
@@ -1150,8 +1150,8 @@ window.kcmSnip=function(){
                             '<div class="kcm-empty"><span style="font-size:26px">✦</span>‘AI 해석 실행’을 누르면<br>KCD 코드 후보가 여기에 나타납니다.</div>')
                 elif view == "list":
                     # 요약 목록 — 한 줄에 코드 · 상병명 · 정확도 (근거·경고는 마우스를 올리면 표시)
-                    grid = "display:grid;grid-template-columns:78px minmax(0,1fr) 46px auto;gap:8px;align-items:center;padding:6px 4px;border-bottom:1px solid var(--color-divider)"
-                    with ui.element("div").classes("w-full text-muted").style(grid + ";font-size:11px;letter-spacing:.06em"):
+                    grid = "display:grid;grid-template-columns:78px minmax(0,1fr) 46px 96px;gap:8px;align-items:center;padding:6px 4px;border-bottom:1px solid var(--color-divider)"
+                    with ui.element("div").classes("w-full text-muted kcm-gr kcm-gh").style(grid + ";font-size:11px;letter-spacing:.06em"):
                         for h in ("코드", "상병명", "정확도", ""):
                             ui.label(h)
                     for c in shown:
@@ -1159,7 +1159,7 @@ window.kcmSnip=function(){
                         nm = gate.name(code)
                         warn = [m for m in (rules.sex_issue(code, s), rules.age_issue(code, a)) if m]
                         tip = (c.get("reason", "") + "".join("\n⚠ " + gate.scrub(m) for m in warn) + f"\n출처: {export.CODE_ORIGIN}").strip()
-                        with ui.element("div").classes("w-full").style(grid):
+                        with ui.element("div").classes("w-full kcm-gr").style(grid):
                             ui.label(code).classes("font-bold mono").style("color:var(--accent-hi)")
                             with ui.row().classes("items-center gap-1 no-wrap").style("min-width:0"):
                                 ui.label(nm).style("font-size:14px;font-weight:600;line-height:1.4;min-width:0;word-break:keep-all;overflow-wrap:anywhere").tooltip(tip or nm)

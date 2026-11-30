@@ -15,7 +15,7 @@ import httpx
 from nicegui import run as nrun
 from nicegui import app, ui
 
-from . import kcd_sync, store
+from . import colresize, kcd_sync, store
 from .search import KcdIndex
 from .security import ROLE_LABEL, acc_status, authenticate, is_gmail, pw_key
 
@@ -268,6 +268,8 @@ document.addEventListener('drop',function(e){var t=e.target.closest&&e.target.cl
     ui.add_body_html("""<script>document.addEventListener('click',function(e){var b=e.target.closest&&e.target.closest('[data-kact]');
 if(!b)return;emitEvent('kcm_act',{act:b.dataset.kact,code:b.dataset.code});});</script>""")
     ui.add_css(THEME_CSS)
+    ui.add_css(colresize.CSS)                                  # 표 · 목록: 폭 맞춤 · 줄바꿈 · 열 넓이 조절
+    ui.add_body_html(f"<script>{colresize.JS}</script>")
     app.storage.user.setdefault("zoom", 100)
     z0 = int(app.storage.user["zoom"])
     # 화면 폭에 맞춰 글자·화면을 자동 확대(--auto) + 사용자가 고른 크기(--user)를 곱한다

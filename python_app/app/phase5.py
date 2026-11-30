@@ -22,7 +22,7 @@ CSS = """
 .kcm-org.stopped{background:var(--surface);border-style:dashed}
 .kcm-org.stopped .kcm-pill{opacity:.6}
 .kcm-actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
-.kcm-orow{display:grid;width:100%;box-sizing:border-box;grid-template-columns:22px minmax(150px,1.4fr) 92px 84px minmax(0,1fr) max-content;gap:10px;align-items:center;
+.kcm-orow{display:grid;width:100%;box-sizing:border-box;grid-template-columns:22px minmax(150px,1.4fr) 92px 84px minmax(0,1fr) minmax(0,236px);gap:10px;align-items:center;
  padding:8px 12px;border-bottom:1px solid var(--color-divider);min-height:50px}
 .kcm-orow:not(.head):hover{background:var(--surface-2)}
 .kcm-orow.head{min-height:0;padding:6px 12px;font-size:11px;letter-spacing:.06em;color:var(--muted);background:var(--n100);border-radius:8px 8px 0 0}
@@ -43,7 +43,9 @@ CSS = """
 .q-btn.kcm-act.bad{border-color:var(--bad)!important;color:var(--bad)!important}
 @media (max-width:1000px){.kcm-org{grid-template-columns:22px minmax(0,1fr)}.kcm-org .kcm-actions{grid-column:1/-1;justify-content:flex-start}}
 .kcm-pill{border:1px solid var(--color-text);border-radius:8px;padding:6px 12px;font-weight:600;font-size:14px;cursor:pointer;white-space:nowrap}
-.kcm-urow{display:grid;grid-template-columns:1.1fr 1.7fr 1.5fr .9fr 1.3fr 64px 64px;gap:12px;align-items:center;padding:12px 8px;border-bottom:1px solid var(--color-divider);min-width:860px}
+.kcm-urow{display:grid;grid-template-columns:1.1fr 1.7fr 1.5fr .9fr 1.3fr 64px 84px;gap:12px;align-items:center;padding:12px 8px;border-bottom:1px solid var(--color-divider);width:100%;box-sizing:border-box}
+.kcm-urow>*{min-width:0;overflow-wrap:anywhere}.kcm-urow .row{flex-wrap:wrap!important}.kcm-urow .q-btn__content{flex-wrap:nowrap;white-space:nowrap}
+@media (max-width:760px){.kcm-urow{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.kcm-urow.head{display:none}}
 .kcm-urow.head{font-size:12px;color:var(--muted);padding:9px 8px;background:var(--n100);border-radius:8px 8px 0 0}
 .kcm-sec-h{font-family:var(--font-heading);font-weight:600;font-size:13px;letter-spacing:.08em;text-transform:uppercase}
 """
@@ -153,14 +155,14 @@ def users_page() -> None:
             if not shown:
                 ui.label("조건에 맞는 기관이 없습니다.").classes("text-muted").style("padding:18px 6px;font-size:13px")
                 return
-            with ui.element("div").classes("kcm-orow head"):
+            with ui.element("div").classes("kcm-orow head kcm-gr kcm-gh"):
                 for h in ("", "기관", "상태", "사용자", "부서 · 직책", ""):
                     ui.label(h)
             for o in part:
                 active = bool(o.get("active", True))
                 d, t = o.get("depts") or [], o.get("titles") or []
                 opened = o["id"] in ou["open"]
-                with ui.element("div").classes("kcm-orow" + ("" if active else " stopped")).props(f'data-dnd="orgs" data-key="{o["id"]}"'):
+                with ui.element("div").classes("kcm-orow kcm-gr" + ("" if active else " stopped")).props(f'data-dnd="orgs" data-key="{o["id"]}"'):
                     can_drag = is_sys and not filtering
                     ui.label("⋮⋮").classes("kcm-grip").props(f'draggable="{"true" if can_drag else "false"}"').style(
                         "cursor:grab;font-size:18px" if can_drag else "opacity:.25").tooltip(
@@ -250,7 +252,7 @@ def users_page() -> None:
                             b.on("click", lambda _, k=k: set_status(k))
             ui.label(("기관 이름을 누르면 부서·직책이 펼쳐집니다. 사용자 수를 누르면 그 기관의 사용자만 아래에 모아 봅니다. "
                       "중지한 기관의 사용자는 로그인할 수 없습니다." + (" 왼쪽 손잡이를 끌어 순서를 바꿉니다." if is_sys else ""))).classes("text-muted").style("font-size:12px")
-            refs["rows"] = ui.column().classes("w-full gap-0")
+            refs["rows"] = ui.column().classes("w-full gap-0").props('data-kcm-grid="orgs" data-kcm-min="1001"')
         render_org_rows()
 
     def set_status(k: str) -> None:
@@ -524,14 +526,14 @@ def users_page() -> None:
                 for k, n in counts.items():
                     ui.html(f'<span class="kcm-chip {"ok" if k == "사용 중" else ("warn" if k in ("예약", "만료") else "off")}">{k} {n}</span>')
                 ui.label(f"{len(shown)}명 표시 · 관리 대상 {len(rows)}명").classes("text-muted").style("font-size:12px")
-            with ui.element("div").style("overflow-x:auto;width:100%"):
-                with ui.element("div").classes("kcm-urow head"):
+            with ui.element("div").style("width:100%").props('data-kcm-grid="users" data-kcm-min="761"'):
+                with ui.element("div").classes("kcm-urow head kcm-gr kcm-gh"):
                     for h in ("사번 · 이름", "소속기관 · 부서", "Gmail", "권한", "상태 · 유효기간", "활성", ""):
                         ui.label(h)
                 if not shown:
                     ui.label("조건에 맞는 사용자가 없습니다.").classes("text-muted").style("padding:16px 8px")
                 for a, st, kind in shown:
-                    with ui.element("div").classes("kcm-urow"):
+                    with ui.element("div").classes("kcm-urow kcm-gr"):
                         with ui.column().classes("gap-0"):
                             with ui.row().classes("items-baseline gap-1 no-wrap"):
                                 ui.label(str(a.get("empNo", ""))).classes("text-muted mono").style("font-size:11px")

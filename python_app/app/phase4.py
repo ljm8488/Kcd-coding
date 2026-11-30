@@ -652,11 +652,11 @@ def search_page() -> None:
                     {"name": "act", "label": "", "field": "code", "align": "right"},
                 ], rows=rows, row_key="code", pagination=25).classes("w-full")
                 t.add_slot("body-cell-act", r'''
-                    <q-td :props="props" auto-width>
+                    <q-td :props="props"><div class="kcm-actcell">
                       <q-btn flat dense size="sm" no-caps label="정밀 분석" @click="() => $parent.$emit('detail', props.row)" />
                       <q-btn flat dense size="sm" icon="star" @click="() => $parent.$emit('fav', props.row)"><q-tooltip>코드집에 담기</q-tooltip></q-btn>
                       <q-btn flat dense size="sm" icon="history" @click="() => $parent.$emit('hist', props.row)"><q-tooltip>이력에 기록</q-tooltip></q-btn>
-                    </q-td>''')
+                    </div></q-td>''')
                 t.add_slot("body-cell-flag", r'''
                     <q-td :props="props"><span :style="props.row.flag.startsWith('⚠') ? 'color:var(--warn)' : 'color:var(--muted)'">{{ props.row.flag }}</span></q-td>''')
                 t.on("detail", lambda e: go_detail(e.args["code"]))
