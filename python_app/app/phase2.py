@@ -353,7 +353,7 @@ window.kcmSnip=function(){
         st["ai_last"] = kcd_gate.gate_ai(gate, st["ai_last"])
     restored_min = work.minutes_ago(st) if restored else 0
 
-    with ui.column().classes("w-full max-w-6xl gap-4"):
+    with ui.column().classes("w-full gap-4").style("max-width:1520px"):
         ui.label("AI 자동 코딩 · 임상 텍스트 분석").classes("kcm-h1")
         ui.label("의무기록 서식을 붙여 넣거나 문서를 첨부해 판독하면 진단 문구를 추출하고, 상병마스터"
                  f"({len(idx):,}건)로 검증해 주진단 · 부진단을 제안합니다. 적용 조건: {cond['dept']} · {cond['purpose']}") \
@@ -627,7 +627,14 @@ window.kcmSnip=function(){
 
         # ── ① 의무기록 입력 (아래 작업 영역의 첫 칸으로 옮겨진다)
         with ui.column().classes("gap-2 w-full kcm-inputcol") as body_card:
-            ui.html('<div class="kcm-tbtn on" style="cursor:default;width:100%"><span class="kcm-step">1</span>의무기록(소견서) 판독</div>').classes("w-full")
+            with ui.element("div").classes("kcm-inhead w-full"):
+                ui.html('<div class="kcm-tbtn on" style="cursor:default;width:100%"><span class="kcm-step">1</span>의무기록(소견서) 판독</div>').classes("grow")
+                ui.button("입력창 접기", icon="unfold_less", on_click=lambda: set_input_open(False)).props("outline dense no-caps").classes("kcm-foldbtn")
+            with ui.element("div").classes("kcm-inbar w-full"):
+                ui.html('<span class="kcm-step">1</span><b>의무기록(소견서) 판독</b>').classes("kcm-inbar-t")
+                in_sum = ui.label("").classes("kcm-inbar-s")
+                ui.button("원문 보기 · 수정", icon="edit_note", on_click=lambda: set_input_open(True)).props("outline dense no-caps").style("color:var(--color-accent)")
+                ui.button("다시 해석", icon="auto_awesome", on_click=lambda: run_both()).props("unelevated dense no-caps color=primary")
             with ui.column().classes("kcm-card gap-3 w-full"):
                 ui.label("입원사유 · 과거력 · 검사 · 치료경과 · 최종진단을 붙여 넣거나, 위 ‘문서 첨부’로 판독해 채웁니다.").classes("kcm-note1")
                 with ui.row().classes("items-center gap-2 w-full no-wrap"):
@@ -699,6 +706,21 @@ window.kcmSnip=function(){
             "@media (max-width:1450px){.kcm-split{grid-template-columns:minmax(0,1fr) minmax(0,1fr);height:auto;min-height:0}"
             ".kcm-split>.kcm-inputcol{grid-column:1/-1}.kcm-split .kcm-scroll{flex:none;max-height:62vh;min-height:260px}.kcm-tarea{min-height:190px}}"
             "@media (max-width:820px){.kcm-split{grid-template-columns:minmax(0,1fr)}}"
+            ".kcm-inhead{display:flex;align-items:center;gap:8px}.kcm-inbar{display:none}.kcm-foldbtn{display:none!important}"
+            # 2칸 보기: ①은 위쪽 전체 폭(접으면 한 줄), 아래에 ②해석 문서 · ③코드 후보를 넓게 나란히
+            ".kcm-split.two{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);height:auto;min-height:0}"
+            ".kcm-split.two>.kcm-inputcol{grid-column:1/-1}"
+            ".kcm-split.two>:not(.kcm-inputcol){height:calc(100vh / var(--z, 1) - 270px);min-height:560px}"
+            ".kcm-split.two .kcm-scroll{flex:1 1 0;min-height:0;max-height:none}"
+            ".kcm-split.two .kcm-inputcol>.kcm-card{flex:none}"
+            ".kcm-split.two .kcm-tarea{flex:none;height:300px}"
+            ".kcm-split.two .kcm-foldbtn{display:inline-flex!important;flex:none;color:var(--color-accent)}"
+            ".kcm-split.two.shut .kcm-inhead,.kcm-split.two.shut .kcm-inputcol>.kcm-card{display:none!important}"
+            ".kcm-split.two.shut .kcm-inbar{display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:8px 12px;border-radius:10px;"
+            "border:1px solid var(--color-accent);background:var(--a100)}"
+            ".kcm-inbar-t{display:inline-flex;align-items:center;gap:6px;font-family:var(--font-heading);font-size:15px;color:var(--color-text)}"
+            ".kcm-inbar-s{flex:1 1 200px;min-width:0;font-size:12.5px;color:var(--color-text);opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}"
+            "@media (max-width:1000px){.kcm-split.two{grid-template-columns:minmax(0,1fr)}.kcm-split.two>:not(.kcm-inputcol){height:72vh;min-height:420px}}"
             ".kcm-note1{font-size:13px;line-height:1.55;color:var(--color-text);opacity:.82}"
             ".kcm-step{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--color-accent);color:#fff;"
             "font-size:12px;font-weight:700;margin-right:2px}"
@@ -726,11 +748,15 @@ window.kcmSnip=function(){
         with ui.row().classes("w-full items-center justify-between no-wrap gap-3").style("margin-bottom:-6px"):
             ui.label("판독 결과  ①  원문  ·  ②  해석 문서  ·  ③  AI 코드 후보").classes("text-muted").style("font-size:12.5px;font-weight:600;letter-spacing:.02em")
             with ui.row().classes("items-center gap-2 no-wrap").style("flex:none"):
+                ui.label("화면 배치").classes("kcm-seglbl")
+                seg_group({"two": ("vertical_split", "2칸 보기"), "three": ("view_week", "3칸 보기")}, app.storage.user.get("nlp_layout", "two"),
+                          lambda v: set_layout(v), "2칸: ①입력창을 접고 ②해석 문서와 ③코드 후보를 넓게 · 3칸: 세 칸을 나란히")
                 ui.button("새 환자 시작", icon="restart_alt", on_click=lambda: reset_work()).props("outline dense no-caps").style(
                     "color:var(--color-text);font-weight:600").tooltip("현재 판독·해석 내용과 첨부를 모두 지우고 새 환자로 시작합니다")
                 ui.button("인쇄 · 미리보기", icon="print", on_click=lambda: print_result()).props("unelevated no-caps color=primary").classes("kcm-printbtn").style(
                     "flex:none;font-weight:800;font-size:14px;padding:6px 18px;border-radius:10px").tooltip("판독 결과 전체(① 원문 · ② 해석 문서 · ③ AI 코드 후보)를 인쇄합니다. 인쇄할 칸은 미리보기 창에서 고릅니다.")
-        with ui.element("div").classes("kcm-split") as split_el:
+        split_cls = "kcm-split" + (" two" if app.storage.user.get("nlp_layout", "two") == "two" else "")
+        with ui.element("div").classes(split_cls) as split_el:
             # ── ② AI 해석 결과 (KCD 코드 후보)
             with ui.column().classes("gap-2 w-full") as col_ai:
                 hdr_ai = ui.row().classes("w-full items-center")
@@ -771,6 +797,24 @@ window.kcmSnip=function(){
                     terms_box = ui.column().classes("w-full gap-0")
         col_terms.move(split_el, target_index=0)
         body_card.move(split_el, target_index=0)
+
+        def input_summary() -> str:
+            """접힌 ① 막대에 보여 주는 요약 — 본문 첫머리는 넣지 않는다 (환자 정보가 한 줄로 드러나지 않게)"""
+            text = (box.value or "").strip()
+            who = {"M": "남", "F": "여"}.get(sex.value or "", "성별 미입력")
+            years = f" · {age.value}세" if str(age.value or "").strip() else ""
+            files = f" · 첨부 {len(st['docs'])}개" if st["docs"] else ""
+            return f"원문 {len(text):,}자 입력됨 · 환자 {who}{years}{files}" if text else "입력된 원문이 없습니다"
+
+        def set_input_open(is_open: bool) -> None:
+            st["input_open"] = is_open
+            in_sum.set_text(input_summary())
+            split_el.classes(remove="shut") if is_open else split_el.classes(add="shut")
+
+        def set_layout(v: str) -> None:                  # 화면 배치(2칸 · 3칸)는 사용자별로 기억
+            app.storage.user["nlp_layout"] = v
+            save_ui_pref(nlp_layout=v)
+            split_el.classes(add="two") if v == "two" else split_el.classes(remove="two")
 
         def render_rbar() -> None:
             for k, hdr, lab in (("ai", hdr_ai, "3|AI 해석 결과 · 코드 후보"), ("terms", hdr_terms, "2|원문 해석 문서")):
@@ -929,6 +973,7 @@ window.kcmSnip=function(){
                 ui.notify("의무기록 내용을 입력하세요.", type="warning")
                 return
             local_now()
+            set_input_open(False)
             await asyncio.gather(analyze(), interpret())
 
         async def run_ocr() -> None:
@@ -1117,7 +1162,7 @@ window.kcmSnip=function(){
                         with ui.element("div").classes("w-full").style(grid):
                             ui.label(code).classes("font-bold mono").style("color:var(--accent-hi)")
                             with ui.row().classes("items-center gap-1 no-wrap").style("min-width:0"):
-                                ui.label(nm).style("font-size:14px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap").tooltip(tip or nm)
+                                ui.label(nm).style("font-size:14px;font-weight:600;line-height:1.4;min-width:0;word-break:keep-all;overflow-wrap:anywhere").tooltip(tip or nm)
                                 rl = c.get("role") or ("주진단" if c.get("primary") else "")
                                 if rl:
                                     ui.html(f'<span class="kcm-chip {"" if rl == "주진단" else "off"}" style="flex:none">{ {"주진단": "주", "부진단": "부"}.get(rl, rl) }</span>').tooltip(rl)
@@ -1236,6 +1281,7 @@ window.kcmSnip=function(){
                 box.set_value("")
                 sex.set_value("")
                 age.set_value(None)
+                set_input_open(True)
                 try:
                     up.reset()
                 except Exception:  # noqa: BLE001
@@ -1419,5 +1465,7 @@ window.kcmSnip=function(){
             render_ai_results()
             render_rbar()
             render_docs()
+            if (box.value or "").strip() and not st.get("input_open", not st.get("ai_last")):
+                set_input_open(False)
             if st.get("ai_last"):
                 status.set_text(f"후보 {len(st['ai_last'].get('codes') or [])}건")

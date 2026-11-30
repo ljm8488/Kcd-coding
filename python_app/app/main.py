@@ -212,7 +212,7 @@ NAV_GROUPS = [("조회", ["search", "index", "nlp", "kcdlist"]), ("내 작업", 
 SCOPE_SHORT = {"sysadmin": "시스템 전체 관리", "orgadmin": "소속 기관 관리", "user": "시스템 사용"}
 
 
-UI_PREF_KEYS = ("dark", "zoom", "panel_order", "panel_mode", "panel_show", "panel_wide", "panel_h", "panel_cols", "nav_groups", "nav_items", "nav_collapsed", "nav_mini", "ai_view", "doc_view")
+UI_PREF_KEYS = ("dark", "zoom", "panel_order", "panel_mode", "panel_show", "panel_wide", "panel_h", "panel_cols", "nav_groups", "nav_items", "nav_collapsed", "nav_mini", "ai_view", "doc_view", "nlp_layout")
 
 
 def load_ui_pref() -> None:
@@ -792,22 +792,30 @@ def _parse_kcd(name: str, raw: bytes) -> list[list]:
             break
     if ci < 0:
         ci, ko, start = 0, 1, 0
-    rows, seen = [], set()
+    rows: list[list] = []
+    seen: dict[str, tuple[list, "kcd_sync.Names"]] = {}
     for r in table[start:]:
         if len(r) <= max(ci, ko):
             continue
         code, kname = norm_code(r[ci]), str(r[ko]).strip()
-        if not code or not kname or code in seen or not code[0].isalpha() or not re.fullmatch(r"[A-Z]\d{2}(\.?[0-9A-Z]{1,3})?[*†]?", code):
+        if not code or not kname or not code[0].isalpha() or not re.fullmatch(r"[A-Z]\d{2}(\.?[0-9A-Z]{1,3})?[*†]?", code):
             continue          # 장·절 범위(A00-A09 등)나 설명 행은 코드가 아니므로 건너뜀
-        seen.add(code)
-        row = [code, kname, str(r[en]).strip() if 0 <= en < len(r) else "",
+        ename = str(r[en]).strip() if 0 <= en < len(r) else ""
+        if code in seen:      # 같은 코드의 둘째 줄부터는 대표 명칭을 두고 동의어로 모은다 (동의어 열이 있는 파일은 그 열을 쓴다)
+            if sy < 0:
+                seen[code][1].add(kname, ename)
+            continue
+        row = [code, kname, ename,
                "|".join(x.strip() for x in str(r[sy]).replace(";", ",").split(",") if x.strip()) if 0 <= sy < len(r) else ""]
         if hdr and any(h in kcd_sync.FIELD_ALIASES["sex"] + kcd_sync.FIELD_ALIASES["max"] + kcd_sync.FIELD_ALIASES["primary"] for h in hdr):
             rec = {h: (r[j] if j < len(r) else "") for j, h in enumerate(hdr)}
             row.append(kcd_sync.extras_of(rec))
             if "." not in code and len(code) > 3 and code[1:].isdigit():   # 점 없는 공공데이터 상병기호 → A00.0 형태
                 row[0] = kcd_sync.dotted(code)
+        seen[str(r[ci] or "").strip().upper()] = (row, kcd_sync.Names(kname, ename))
         rows.append(row)
+    for row, extra in seen.values():
+        extra.apply(row)
     if len(rows) < 10:
         raise ValueError("코드 · 한글명 열을 찾지 못했습니다. 첫 행에 '코드', '한글명' 머리글이 있는지 확인하세요.")
     return rows
@@ -876,6 +884,29 @@ def kcd_page() -> None:
             prog.set_visibility(False)
             sync_msg = ui.label("").style("font-size:13px")
 
+            async def confirm_replace(old: dict, new: dict) -> bool:
+                """저장하기 전에 무엇이 바뀌는지 보여 주고 확인받는다 (모든 사용자에게 적용되므로)"""
+                d = await nrun.io_bound(kcd_sync.compare_rows, old["rows"], new["rows"])
+                with ui.dialog().props("persistent") as dlg, ui.card().style("width:min(560px,94vw);gap:8px"):
+                    ui.label("KCD 데이터를 교체할까요?").style("font-family:var(--font-heading);font-weight:700;font-size:18px")
+                    ui.label(f"현재: {old.get('name', '')} · {d['old']:,}건").style("font-size:13px")
+                    ui.label(f"새 데이터: {new['name']} · {d['new']:,}건").style("font-size:13px;font-weight:700")
+                    ui.label(f"새로 생기는 코드 {len(d['added']):,}개 · 없어지는 코드 {len(d['removed']):,}개 · 한글명이 바뀌는 코드 {len(d['renamed']):,}개")
+                    if d["removed"]:
+                        with ui.expansion(f"없어지는 코드 {len(d['removed']):,}개 보기").props("dense").classes("w-full"):
+                            ui.label(" · ".join(d["removed"][:500])).classes("mono").style("font-size:12px;line-height:1.7;max-height:160px;overflow:auto")
+                    ui.label("교체하면 모든 사용자에게 적용됩니다. 없어지는 코드는 이력 · 코드집에서도 숨겨집니다. 먼저 현재 데이터를 백업해 두세요.") \
+                        .style("font-size:12.5px;color:var(--warn);line-height:1.6")
+
+                    def backup() -> None:
+                        ui.download.content(json.dumps(old, ensure_ascii=False).encode("utf-8"),
+                                            f"kcdMaster_백업_{dt.datetime.now():%Y%m%d_%H%M}.json", "application/json")
+                    ui.button("현재 데이터 백업 내려받기", icon="download", on_click=backup).props("outline no-caps dense")
+                    with ui.row().classes("w-full justify-end gap-2"):
+                        ui.button("취소", on_click=lambda: dlg.submit(False)).props("flat no-caps")
+                        ui.button("교체하기", on_click=lambda: dlg.submit(True)).props("unelevated no-caps color=negative")
+                return bool(await dlg)
+
             async def run_sync() -> None:
                 key = env_key or (key_in.value or "").strip() or stored_key()
                 if not key:
@@ -908,6 +939,12 @@ def kcd_page() -> None:
                         raise RuntimeError(f"내려받은 항목이 너무 적습니다({len(rows)}건). 데이터 형식이 바뀌었는지 확인이 필요합니다.")
                     data = {"name": title, "at": dt.datetime.now().strftime("%Y-%m-%d %H:%M"), "by": user()["id"],
                             "source": kcd_sync.SOURCE_NOTE, "rows": rows}
+                    old = await nrun.io_bound(store.kcd_master, True)
+                    if old.get("rows") and not await confirm_replace(old, data):
+                        prog_txt.set_text("")
+                        sync_msg.set_text("교체를 취소했습니다. 저장된 데이터는 그대로입니다.")
+                        return
+                    prog_txt.set_text("저장하는 중…")
                     await nrun.io_bound(store.put, "global", "kcdMaster", data, user()["id"])
                     get_index(fresh=True)
                     prog.set_value(1)

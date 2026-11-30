@@ -79,18 +79,31 @@ def _english_map(rows: list) -> dict:
     key = (len(rows), rows[0][0] if rows else "", rows[-1][0] if rows else "")
     if _EN_CACHE["key"] == key:
         return _EN_CACHE["map"]
-    m: dict[str, tuple] = {}
-    for r in rows:
-        if len(r) < 3 or not r[2]:
-            continue
-        head = re.split(r"[,(;]|\bNOS\b|\bunspecified\b", r[2], maxsplit=1, flags=re.I)[0].strip().lower()
-        words = head.split()
-        if len(head) < 4 or not 1 <= len(words) <= 4 or head in _EN_STOP or not re.fullmatch(r"[a-z][a-z\-' ]+", head):
-            continue
-        cur = m.get(head)
-        rk = (len(r[0].replace(".", "")), len(r[1]))
-        if cur is None or rk < (len(cur[1].replace(".", "")), len(cur[0])):
-            m[head] = (r[1], r[0], r[2])
+    def head_of(en: str) -> str:
+        head = re.split(r"[,(;]|\bNOS\b|\bunspecified\b", en, maxsplit=1, flags=re.I)[0].strip().lower()
+        if len(head) < 4 or not 1 <= len(head.split()) <= 4 or head in _EN_STOP or not re.fullmatch(r"[a-z][a-z\-' ]+", head):
+            return ""
+        return head
+
+    def collect(items) -> dict:
+        out: dict[str, tuple] = {}
+        for ko, code, en in items:
+            head = head_of(en)
+            if not head or not ko:
+                continue
+            cur = out.get(head)
+            if cur is None or (len(code.replace(".", "")), len(ko)) < (len(cur[1].replace(".", "")), len(cur[0])):
+                out[head] = (ko, code, en)
+        return out
+
+    def paired():          # 동의어 줄은 ‘같은 줄의 한글 ↔ 영문’ 짝으로만 해석한다 (대표 명칭으로 바꿔 풀지 않는다)
+        for r in rows:
+            if len(r) > 4 and isinstance(r[4], dict) and r[4].get("sp"):
+                parts = r[3].split("|")
+                for ko, en in zip(parts[::2], parts[1::2]):
+                    yield re.sub(r"\s*(\([A-Z]\d{2}[^)]*\)|\bNOS\b)", "", ko).strip(), r[0], en
+    m = collect(paired())
+    m.update(collect((r[1], r[0], r[2]) for r in rows if len(r) > 2 and r[2]))       # 대표 명칭이 항상 먼저
     _EN_CACHE.update(key=key, map=m)
     return m
 

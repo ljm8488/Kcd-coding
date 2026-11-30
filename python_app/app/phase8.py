@@ -145,11 +145,18 @@ def kcd_list_page() -> None:
                 ui.label("저장된 KCD 데이터에 조건에 맞는 항목이 없습니다." if rows() else "적재된 KCD 데이터가 없습니다.").classes("text-muted").style("padding:14px")
                 return
             has_syn = any(_cell(r, 3) for r in part)
+
+            def syn_html(r: list) -> str:          # 이름이 많으면 앞의 몇 개만 보이고 나머지는 펼쳐 본다 (저장된 내용은 모두 확인 가능)
+                names = [x for x in _cell(r, 3).split("|") if x]
+                if len(names) <= 4:
+                    return "<br>".join(_esc(x) for x in names)
+                return ("<br>".join(_esc(x) for x in names[:2]) + f"<details><summary>외 {len(names) - 2}개 펼치기</summary>"
+                        + "<br>".join(_esc(x) for x in names[2:]) + "</details>")
             body = []
             for n, r in enumerate(part, start + 1):
                 code = str(r[0])
                 body.append(f'<tr><td class="no">{n:,}</td><td class="cd">{_esc(code)}</td><td>{_esc(_cell(r, 1))}</td><td class="en">{_esc(_cell(r, 2))}</td>'
-                            + (f'<td class="sy">{_esc(_cell(r, 3).replace("|", ", "))}</td>' if has_syn else "")
+                            + (f'<td class="sy">{syn_html(r)}</td>' if has_syn else "")
                             + f'<td><a href="/detail?code={_esc(code)}">정밀 분석</a></td></tr>')
             ui.html('<div class="kcm-ktwrap"><table class="kcm-kt"><thead><tr><th style="text-align:right">번호</th><th>코드</th><th>한글명</th><th>영문명</th>'
                     + ("<th>동의어</th>" if has_syn else "") + "<th></th></tr></thead><tbody>" + "".join(body) + "</tbody></table></div>").classes("w-full")

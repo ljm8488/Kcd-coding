@@ -1069,7 +1069,9 @@ def detail_page(code: str = "") -> None:
             if row.en:
                 ui.label(row.en).classes("text-sm text-muted")
             if row.syn:
-                ui.label("동의어: " + ", ".join(row.syn)).classes("text-sm text-muted")
+                with ui.expansion(f"KCD 데이터의 동의어 · 포함 용어 {len(row.syn)}개", value=len(row.syn) <= 6).props("dense").classes("w-full text-sm"):
+                    for s_ in row.syn:
+                        ui.label("· " + s_).classes("text-sm text-muted")
             ui.label(f"출처: {kcd_gate.source_label()}").classes("text-sm").style("color:var(--ok)")
             kids = fam.children(code)
             if fam.has_child(code):

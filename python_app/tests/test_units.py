@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app import export, kcd_gate, pii, terms, work  # noqa: E402
+from app import export, kcd_gate, kcd_sync, pii, terms, work  # noqa: E402
 from app.phase8 import browse, digit_options, exact_code  # noqa: E402
 from app.search import KcdIndex  # noqa: E402
 
@@ -174,6 +174,34 @@ def test_search_short_english_needs_a_word():
     ix = KcdIndex(SAMPLE + [["R68", "기타 전신 증상", "Other symptoms and forms", ""]])
     assert ix.search("ms") == []                      # symptoms · forms 속 ms 는 결과가 아니다
     assert ix.search("copd")[0].code == "J44"
+
+
+def test_master_loader_keeps_extra_names_as_synonyms():
+    recs = [{"상병기호": "N185", "한글명": "만성 콩팥병(5기)", "영문명": "Chronic kidney disease, stage 5"},
+            {"상병기호": "N185", "한글명": "신장성 망막염(H32.8*)", "영문명": "Renal retinitis(H32.8*)"},
+            {"상병기호": "N185", "한글명": "만성 콩팥병(5기)", "영문명": "Chronic kidney disease, stage 5"},
+            {"상병기호": "H328", "한글명": "달리 분류된 질환에서의 기타 맥락망막장애", "영문명": "Other chorioretinal disorders"}]
+    rows = kcd_sync.rows_from_records(recs)
+    assert [r[0] for r in rows] == ["N18.5", "H32.8"]
+    assert rows[0][1] == "만성 콩팥병(5기)" and rows[0][2] == "Chronic kidney disease, stage 5"      # 첫 줄이 대표 명칭
+    assert rows[0][3] == "신장성 망막염(H32.8*)|Renal retinitis(H32.8*)" and rows[0][4]["sp"] == 1      # 같은 짝은 한 번만, 짝 유지
+    ix = KcdIndex(rows)
+    hit = ix.search("신장성 망막염")[0]
+    assert hit.code == "N18.5" and kcd_gate.match_basis(hit, "신장성 망막염") in ("동의어에 포함", "동의어 일치")
+    got = terms.english_terms("dx: renal retinitis", rows)
+    assert got and got[0]["meaning"].startswith("신장성 망막염")          # 동의어는 같은 줄의 한글로 풀고 대표명으로 바꾸지 않는다
+
+
+def test_compare_before_replace():
+    d = kcd_sync.compare_rows([["A00", "콜레라"], ["B04", "원숭이두창"], ["U18", "x"]], [["A00", "콜레라"], ["B04", "엠폭스"], ["V01", "y"]])
+    assert d["added"] == ["V01"] and d["removed"] == ["U18"] and d["renamed"] == ["B04"] and d["old"] == d["new"] == 3
+
+
+def test_search_official_name_before_synonym():
+    ix = KcdIndex([["K60", "항문 누공", "Anal fistula", ""], ["K61", "항문 농양", "Anal abscess", "치루를 동반한 항문 누공 농양|"],
+                   ["K77.0", "기타 간장애", "Liver disorders", "|Viral hepatitis B25.1†"], ["B16", "급성 B형간염", "Acute hepatitis B", ""]])
+    assert ix.search("항문 누공")[0].code == "K60"
+    assert ix.search("hepatitis b")[0].code == "B16"
 
 
 def test_search_sequela_ranked_late_and_long_input_fast():

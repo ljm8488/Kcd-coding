@@ -6,6 +6,11 @@ import re
 from dataclasses import dataclass
 
 _CODE_RE = re.compile(r"^[A-Za-z]\d{0,2}(\.?\d{0,3})?$")      # J18.9 · j189 · J189 · I10 · I1 · M51.2 모두 코드로 본다
+_REF = re.compile(r"[A-Z]\d{2}(\.\d{0,3}-?)?[†*]")            # 동의어 안에 적힌 참조 코드(B25.1†) — 검색 글자에서만 뺀다
+
+
+def _searchable(name: str) -> str:
+    return _REF.sub("", name)
 
 
 # 영문 형용사형 장기명 → KCD 영문 명칭에 쓰이는 낱말 (영국식 철자 포함)
@@ -24,6 +29,17 @@ def _late_chapter(code: str, ko: str) -> bool:
     if c == "T" and code[1:3].isdigit() and 90 <= int(code[1:3]) <= 98:
         return True
     return "후유증" in ko
+
+
+def _level(whole: str, keys: list[str]) -> int:
+    """0 똑같음 · 1 이름의 끝(한국어 병명은 핵심어가 끝에 온다: 세균성 폐렴) · 2 앞머리 · 3 중간 · 4 낱말이 흩어져 있음"""
+    if whole in keys:
+        return 0
+    if any(k.endswith(whole) for k in keys):
+        return 1
+    if any(k.startswith(whole) for k in keys):
+        return 2
+    return 3 if any(whole in k for k in keys) else 4
 
 
 def _is_short_en(t: str) -> bool:
@@ -46,6 +62,7 @@ class Row:
     en: str
     syn: list[str]
     keys: list[str]
+    main: int = 2          # keys 앞쪽 중 대표 명칭(한글·영문)의 개수 — 나머지는 동의어
 
 
 class KcdIndex:
@@ -55,11 +72,11 @@ class KcdIndex:
             code, ko = r[0], r[1]
             en = r[2] if len(r) > 2 else ""
             syn = [x for x in (r[3] if len(r) > 3 else "").split("|") if x]
-            keys = [norm(x) for x in [ko, en, *syn] if x]
-            self.rows.append(Row(code, ko, en, syn, keys))
+            keys = [norm(x) for x in [ko, en] if x] + [norm(_searchable(x)) for x in syn]
+            self.rows.append(Row(code, ko, en, syn, keys, sum(1 for x in (ko, en) if x and norm(x))))
         self.blobs = ["\x00".join(r.keys) for r in self.rows]   # 부분 일치를 한 번에 확인하기 위한 합친 문자열
         self._all = "\n".join(self.blobs)                         # 어떤 글자 조각이 데이터에 있는지 빠르게 확인하는 용도
-        self._en = [(r.en + " " + " ".join(s for s in r.syn if s.isascii())).lower() for r in self.rows]    # 영어 낱말 경계 확인용(띄어쓰기 유지)
+        self._en = [(r.en + " " + _searchable(" ".join(s for s in r.syn if s.isascii()))).lower() for r in self.rows]    # 영어 낱말 경계 확인용(띄어쓰기 유지)
         self._starts: list[int] = []          # 합친 문자열 안에서 각 행이 시작하는 위치 — 글자 조각이 어느 행에 있는지 바로 찾기 위한 표
         pos = 0
         for b in self.blobs:
@@ -255,16 +272,12 @@ class KcdIndex:
                 en = self._en[i]
                 if any(t in en and not p.search(en) for t, p in wb):      # 영문명에 들어 있어도 낱말 중간(gallbladder 속 bladder)이면 제외
                     continue
-            if whole in r.keys:
-                score = 0
-            elif any(k.endswith(whole) for k in r.keys):
-                score = 1          # 한국어 병명은 핵심어가 끝에 온다 (예: 세균성 폐렴)
-            elif any(k.startswith(whole) for k in r.keys):
-                score = 2
-            elif any(whole in k for k in r.keys):
-                score = 3
-            else:
-                score = 4
+            score = _level(whole, r.keys[:r.main])                  # 대표 명칭으로 맞은 정도
+            if len(r.keys) > r.main:                                # 동의어: 똑같으면 대표 명칭 일치 바로 다음, 그 밖에는 대표 명칭 결과 뒤
+                syn = _level(whole, r.keys[r.main:])
+                if score == 4 and not all(any(t in k for k in r.keys[:r.main]) for t in tokens):
+                    score = 9                                       # 대표 명칭만으로는 맞지 않는 항목
+                score = min(score, 0.5 if syn == 0 else syn + 3.5)
             out.append((score, len(r.ko), r))
         # 같은 점수면 상위 분류(I10 → I10.1)와 짧은 이름을 앞으로
         # (임신·주산기·선천·가족력 같은 특수 장은 같은 점수에서 뒤로)

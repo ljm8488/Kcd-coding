@@ -75,17 +75,60 @@ def extras_of(rec: dict) -> dict:
     return e
 
 
+def _plain(s: str) -> str:
+    return re.sub(r"\s+", "", s).lower()
+
+
+class Names:
+    """한 코드의 추가 이름(같은 코드의 둘째 줄부터)을 ‘한글|영문’ 짝으로 모은다. 대표 명칭과 같은 짝, 겹치는 짝은 뺀다."""
+
+    def __init__(self, ko: str, en: str):
+        self.seen = {(_plain(ko), _plain(en))}
+        self.pairs: list[str] = []
+
+    def add(self, ko: str, en: str) -> None:
+        ko, en = (str(x or "").replace("|", "/").strip() for x in (ko, en))
+        k = (_plain(ko), _plain(en))
+        if (ko or en) and k not in self.seen:
+            self.seen.add(k)
+            self.pairs += [ko, en]
+
+    def apply(self, row: list) -> None:
+        """row[3] 에 짝을 순서대로 담고, 짝 형식이라는 표시(sp)를 부가정보에 남긴다"""
+        if not self.pairs:
+            return
+        row[3] = "|".join(self.pairs)
+        while len(row) < 5:
+            row.append({})
+        row[4]["sp"] = 1
+
+
 def rows_from_records(records: list[dict]) -> list[list]:
-    """API/CSV 레코드 → 코드집 행 [코드, 한글명, 영문명, 동의어, 부가정보]"""
-    rows, seen = [], set()
+    """API/CSV 레코드 → 코드집 행 [코드, 한글명, 영문명, 동의어, 부가정보]
+    상병마스터는 한 코드가 여러 줄이다. 첫 줄이 대표 명칭이고, 나머지 줄의 이름은 버리지 않고 동의어로 둔다."""
+    by: dict[str, tuple[list, Names]] = {}
     for rec in records:
         code = dotted(_pick(rec, FIELD_ALIASES["code"]))
         ko = _pick(rec, FIELD_ALIASES["ko"])
-        if not code or not ko or code in seen or not code[0].isalpha():
+        if not code or not ko or not code[0].isalpha():
             continue
-        seen.add(code)
-        rows.append([code, ko, _pick(rec, FIELD_ALIASES["en"]), "", extras_of(rec)])
-    return rows
+        en = _pick(rec, FIELD_ALIASES["en"])
+        if code not in by:
+            by[code] = ([code, ko, en, "", extras_of(rec)], Names(ko, en))
+        else:
+            by[code][1].add(ko, en)
+    for row, names in by.values():
+        names.apply(row)
+    return [row for row, _ in by.values()]
+
+
+def compare_rows(old: list, new: list) -> dict:
+    """교체하기 전에 보여 줄 차이 — 코드와 대표 한글명 기준"""
+    a = {str(r[0]).upper(): str(r[1]) for r in old}
+    b = {str(r[0]).upper(): str(r[1]) for r in new}
+    plain = lambda s: re.sub(r"\s+", "", s)
+    return {"old": len(a), "new": len(b), "added": sorted(set(b) - set(a)), "removed": sorted(set(a) - set(b)),
+            "renamed": sorted(c for c in set(a) & set(b) if plain(a[c]) != plain(b[c]))}
 
 
 # ───────── 공식 API ─────────

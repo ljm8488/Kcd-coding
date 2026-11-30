@@ -148,10 +148,15 @@ def match_basis(row, query: str, expanded: bool = False, relaxed: bool = False) 
     if re.fullmatch(r"[A-Z]\d{0,5}", qc) and row.code.upper().replace(".", "").startswith(qc):
         return "코드 일치"
     qn = norm(q)
-    if qn and qn in row.keys:
+    main, syn = row.keys[:row.main], row.keys[row.main:]
+    if qn and qn in main:
         return "명칭 일치"
-    if qn and any(qn in k for k in row.keys):
+    if qn and qn in syn:
+        return "동의어 일치"
+    if qn and any(qn in k for k in main):
         return "명칭에 포함"
+    if qn and any(qn in k for k in syn):
+        return "동의어에 포함"
     if relaxed:
         return "일부 단어만 일치(참고)"
     tokens = [norm(t) for t in q.split() if norm(t)]
