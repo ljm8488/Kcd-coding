@@ -26,6 +26,15 @@ def _late_chapter(code: str, ko: str) -> bool:
     return "후유증" in ko
 
 
+def _is_short_en(t: str) -> bool:
+    return len(t) in (2, 3) and t.isascii() and t.isalpha()
+
+
+def _short_pat(t: str) -> "re.Pattern":
+    """2글자는 낱말 전체, 3글자는 낱말 앞머리부터 일치"""
+    return re.compile(r"(?<![a-z0-9])" + re.escape(t) + (r"(?![a-z0-9])" if len(t) == 2 else ""))
+
+
 def norm(s: str) -> str:
     return re.sub(r"[\s·,()\-/]+", "", str(s or "")).lower()
 
@@ -144,9 +153,13 @@ class KcdIndex:
         if not ex:
             return ""
         parts = []
+        known = {r.code.upper() for r in self.rows}
         for k, _, alts in ex:
-            shown = [a for a in alts if not _CODE_RE.match(a)][:3] or alts[:3]
-            parts.append(f"‘{k}’ → {' · '.join(shown)}")
+            shown = [a for a in alts if not _CODE_RE.match(a)][:3] or [a.upper() for a in alts if a.upper() in known][:3]   # 코드는 KCD 데이터에 있는 것만 보여 준다
+            if shown:
+                parts.append(f"‘{k}’ → {' · '.join(shown)}")
+        if not parts:
+            return ""
         return " / ".join(parts) + " (용어 사전으로 해석해 함께 검색)"
 
     def _search(self, query: str, limit: int = 200) -> list[Row]:
@@ -231,8 +244,13 @@ class KcdIndex:
             cand = s if cand is None else cand & s
             if not cand:
                 return []
+        short = [_short_pat(t) for t in tokens if _is_short_en(t)]
         for i in sorted(cand or ()):
             r, blob = self.rows[i], self.blobs[i]
+            if short:                          # 2~3글자 영문(MS · AF)은 낱말로 있어야 한다 (forms · symptoms 속 ms 는 제외)
+                text = self._en[i] + " " + r.ko.lower()
+                if not all(p.search(text) for p in short):
+                    continue
             if wb:
                 en = self._en[i]
                 if any(t in en and not p.search(en) for t, p in wb):      # 영문명에 들어 있어도 낱말 중간(gallbladder 속 bladder)이면 제외
@@ -284,8 +302,9 @@ class KcdIndex:
         if not stems:
             return []
         out = []
-        for r, blob in zip(self.rows, self.blobs):
-            n = sum(1 for s in stems if s in blob)
+        short = {s: _short_pat(s) for s in stems if _is_short_en(s)}
+        for i, (r, blob) in enumerate(zip(self.rows, self.blobs)):
+            n = sum(1 for s in stems if s in blob and (s not in short or short[s].search(self._en[i] + " " + r.ko.lower())))
             if n:
                 out.append((-n, len(r.ko), r))
         out.sort(key=lambda t: (t[0], t[1], t[2].code))

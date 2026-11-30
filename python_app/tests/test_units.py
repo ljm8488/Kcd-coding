@@ -8,7 +8,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app import export, pii, terms, work  # noqa: E402
+from app import export, kcd_gate, pii, terms, work  # noqa: E402
+from app.phase8 import browse, exact_code  # noqa: E402
 from app.search import KcdIndex  # noqa: E402
 
 
@@ -72,8 +73,10 @@ def test_work_expiry_and_logout():
 def _ctx():
     return {"title": "의무기록(소견서) 판독 결과", "meta": ["출력 2026-11-23"], "text": "#. ESRD on HD\n<주소> & 'x'",
             "annotated": terms.pairs_plain(terms.doc_pairs("#. ESRD on HD", ROWS)), "terms": ROWS,
-            "codes": [{"code": "N18.5", "name_ko": "만성 신장병", "role": "주진단", "confidence": 95, "reason": "ESRD on HD"}],
-            "caution": "", "sel": {"c1": True, "c2": True, "c2b": True, "c3": True}, "names": {}}
+            "codes": [{"code": "N18.5", "name_ko": "만성 신장병", "role": "주진단", "confidence": 95, "reason": "ESRD on HD"},
+                      {"code": "Z99.99", "name_ko": "지어낸 이름", "role": "부진단", "confidence": 90, "reason": ""}],
+            "caution": "", "sel": {"c1": True, "c2": True, "c2b": True, "c3": True}, "names": {"N18.5": "만성 신장병(5기)"},
+            "source": "KCD 상병마스터 · 시험파일.csv", "excluded_note": ""}
 
 
 def test_hwpx_is_well_formed_with_real_tables():
@@ -92,6 +95,55 @@ def test_xlsx_opens():
     from openpyxl import load_workbook
     wb = load_workbook(io.BytesIO(export.build_xlsx(_ctx())))
     assert any("AI" in n for n in wb.sheetnames)
+    cells = " ".join(str(c.value) for ws in wb.worksheets for row in ws.iter_rows() for c in row if c.value)
+    assert "만성 신장병(5기)" in cells and "시험파일.csv" in cells and "KCD 데이터 대조 확인" in cells
+    assert "Z99.99" not in cells and "지어낸 이름" not in cells       # KCD 데이터에 없는 코드는 파일에 나가지 않는다
+
+
+# ───────── KCD 검증 관문 ─────────
+def _gate():
+    return kcd_gate.Gate(KcdIndex(SAMPLE).rows)
+
+
+def test_gate_only_exact_codes():
+    g = _gate()
+    assert g.resolve("J18.9") == "J18.9" and g.resolve("j189") == "J18.9" and g.resolve(" J18 ") == "J18"
+    for bad in ("J18.8", "J18.99", "J1", "J188", "Z99.9", "", None):      # 상위·비슷한 코드로 바꿔 넣지 않는다
+        assert g.resolve(bad) == ""
+
+
+def test_gate_ai_uses_data_names_and_keeps_no_primary_substitute():
+    res = kcd_gate.gate_ai(_gate(), {"codes": [
+        {"code": "J99.99", "name_ko": "지어낸 폐질환", "role": "주진단", "primary": True},
+        {"code": "j189", "name_ko": "AI가 붙인 이름", "role": "부진단", "reason": "J99.99 와 J18 감별"}], "caution": "S72 및 E99.9 확인"})
+    assert [c["code"] for c in res["codes"]] == ["J18.9"] and res["codes"][0]["name_ko"] == "상세불명의 폐렴"
+    assert res["codes"][0]["role"] == "부진단" and res["excluded"] == 1 and res["primary_dropped"]
+    assert "J99.99" not in str(res) and "E99.9" not in str(res) and "지어낸" not in str(res) and "J18" in res["codes"][0]["reason"]
+    again = kcd_gate.gate_ai(_gate(), res)                               # 다시 확인해도 안내가 남는다
+    assert again["excluded"] == 1 and again["primary_dropped"]
+
+
+def test_gate_scrub_keeps_non_codes_and_user_text():
+    g = _gate()
+    assert g.scrub("비타민 B12 결핍, CA19-9 상승, HLA-B27, S100 단백") == "비타민 B12 결핍, CA19-9 상승, HLA-B27, S100 단백"
+    assert g.scrub("원문의 Q11.1 소견", keep="dx: Q11.1") == "원문의 Q11.1 소견"
+    assert kcd_gate.REMOVED in g.scrub("Q11.1 검토")
+
+
+def test_source_label_from_load_record():
+    s = kcd_gate.source_label({"name": "상병마스터_20250930.csv", "by": "영문명 병합(HIRA 상병마스터 2026.3)", "at": "2026-11-20 16:06"})
+    assert "상병마스터_20250930.csv" in s and "영문명: HIRA 상병마스터 2026.3" in s and "2026-11-20" in s
+    assert "영문명" not in kcd_gate.source_label({"name": "a.csv", "by": "admin", "at": ""})
+
+
+# ───────── KCD 데이터 목록 보기 ─────────
+def test_kcd_list_shows_only_stored_text():
+    assert [r[0] for r in browse(SAMPLE, "J18")] == ["J18", "J18.9"] and [r[0] for r in browse(SAMPLE, "j189")] == ["J18.9"]
+    assert [r[0] for r in browse(SAMPLE, "pneumonia", "en")] == ["J18", "J18.9"]
+    assert browse(SAMPLE, "전립선암") == []                      # 사전 풀이를 하지 않는다
+    assert [r[0] for r in browse(SAMPLE, "전립선 악성")] == ["C61"]
+    assert all(r[0].startswith("C") for r in browse(SAMPLE, "", letter="C"))
+    assert exact_code(SAMPLE, "j189")[1][0] == "J18.9" and exact_code(SAMPLE, "J18.8") == (True, None) and exact_code(SAMPLE, "폐렴") == (False, None)
 
 
 # ───────── 검색 ─────────
@@ -113,6 +165,12 @@ def test_search_generic_cancer_rules():
     assert ix.search("전립선암")[0].code == "C61"           # OO암 → OO의 악성 신생물
     assert ix.search("prostate cancer")[0].code == "C61"
     assert ix.search("bladder cancer")[0].code == "C67"     # gallbladder 속 bladder 는 제외
+
+
+def test_search_short_english_needs_a_word():
+    ix = KcdIndex(SAMPLE + [["R68", "기타 전신 증상", "Other symptoms and forms", ""]])
+    assert ix.search("ms") == []                      # symptoms · forms 속 ms 는 결과가 아니다
+    assert ix.search("copd")[0].code == "J44"
 
 
 def test_search_sequela_ranked_late_and_long_input_fast():

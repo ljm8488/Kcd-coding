@@ -8,8 +8,8 @@ import time
 import httpx
 from nicegui import ui
 
-from . import store
-from .main import layout, require_login, user
+from . import kcd_gate, store
+from .main import get_index, layout, require_login, user
 
 HISTORY_MAX = 500
 
@@ -23,14 +23,28 @@ def now_str() -> str:
 
 
 # ───────── 저장 도우미 (검색 · AI 화면에서 호출) ─────────
+def _gate() -> kcd_gate.Gate:
+    return kcd_gate.get_gate(get_index())
+
+
 def add_history(q: str, code: str, ko: str, pct: str = "", status: str = "생성") -> None:
+    g = _gate()
+    code = g.resolve(code)
+    if not code:                      # KCD 데이터에 없는 코드는 기록하지 않는다
+        return
+    ko = g.name(code)
     items = store.get(_scope(), "history", [], fresh=True) or []
     items.insert(0, {"q": q, "at": now_str(), "ko": ko, "pct": pct, "code": code, "status": status})
     store.put(_scope(), "history", items[:HISTORY_MAX], by=user()["id"])
 
 
 def add_fav(code: str, ko: str, label: str = "") -> bool:
-    """코드집에 담는다. 이미 있으면 False."""
+    """코드집에 담는다. 이미 있으면 False. (KCD 데이터에 없는 코드는 담지 않는다)"""
+    g = _gate()
+    code = g.resolve(code)
+    if not code:
+        return False
+    ko = g.name(code)
     items = store.get(_scope(), "favs", [], fresh=True) or []
     if any(f.get("code") == code for f in items):
         return False
@@ -52,7 +66,14 @@ def history_page() -> None:
         @ui.refreshable
         def body() -> None:
             items = store.get(_scope(), "history", []) or []
-            rows = [{"i": i, **{k: str(v) for k, v in h.items()}} for i, h in enumerate(items)]
+            g = _gate()
+            rows = []
+            for i, h in enumerate(items):
+                row = {"i": i, **{k: str(v) for k, v in h.items()}}
+                c = g.resolve(h.get("code"))
+                row["code"], row["ko"] = (c, g.name(c)) if c else ("—", f"{kcd_gate.NOT_IN_DATA}(숨김)")
+                rows.append(row)
+            ui.label(f"코드·한글명 출처: {kcd_gate.source_label()}").classes("text-muted").style("font-size:12px")
             ui.table(columns=[
                 {"name": "at", "label": "일시", "field": "at", "align": "left", "sortable": True},
                 {"name": "q", "label": "검색어", "field": "q", "align": "left"},
@@ -89,13 +110,19 @@ def favs_page() -> None:
             if not items:
                 ui.label("코드집이 비어 있습니다. 검색 화면에서 코드를 선택해 '코드집에 담기'를 누르세요.").classes("text-muted")
                 return
+            g = _gate()
+            ui.label(f"코드·상병명 출처: {kcd_gate.source_label()}").classes("text-muted").style("font-size:12px")
             for f in items:
+                c = g.resolve(f.get("code"))
                 with ui.row().classes("kcm-card w-full items-center no-wrap gap-4"):
-                    ui.label(f.get("code", "")).classes("text-lg font-bold").style("min-width:80px;color:var(--accent-hi)")
+                    ui.label(c or "—").classes("text-lg font-bold").style("min-width:80px;color:var(--accent-hi)")
                     with ui.column().classes("gap-0 grow"):
-                        ui.label(f.get("ko") or f.get("label", "")).classes("font-semibold")
-                        if f.get("en"):
-                            ui.label(f["en"]).classes("text-sm text-muted")
+                        if c:
+                            ui.label(g.name(c)).classes("font-semibold")
+                            if g.rows[c].en:
+                                ui.label(g.rows[c].en).classes("text-sm text-muted")
+                        else:
+                            ui.label(f"담아 둔 항목이 지금의 {kcd_gate.NOT_IN_DATA}라서 숨겼습니다. 삭제할 수 있습니다.").classes("text-sm").style("color:var(--warn)")
 
                     def remove(code=f.get("code")) -> None:
                         cur = store.get(_scope(), "favs", [], fresh=True) or []
@@ -138,7 +165,8 @@ def dash_page() -> None:
     today = dt.date.today()
     days = [(today - dt.timedelta(days=i)).isoformat() for i in range(13, -1, -1)]
     per_day = collections.Counter(str(h.get("at", ""))[:10] for h in hist)
-    top = collections.Counter(h.get("code", "") for h in hist if h.get("code")).most_common(10)
+    g = _gate()
+    top = collections.Counter(c for c in (g.resolve(h.get("code")) for h in hist) if c).most_common(10)
     status = collections.Counter(h.get("status", "") or "기타" for h in hist)
     week = sum(per_day.get(d, 0) for d in days[-7:])
 
@@ -245,6 +273,7 @@ body.body--dark .kcm-chartcard{box-shadow:0 1px 0 rgba(255,255,255,.06) inset,0 
                 }).classes("w-full").style("height:280px")
             with ui.column().classes("kcm-chartcard grow gap-1").style("min-width:min(100%,380px);flex:1 1 480px;padding:18px"):
                 ui.label("많이 쓰인 코드 TOP 10").classes("ctitle")
+                ui.label("KCD 데이터에 있는 코드만 집계").classes("text-muted").style("font-size:11px")
                 ui.echart({
                     "animationDuration": 900, "animationEasing": "cubicOut",
                     "grid": {"left": 64, "right": 40, "top": 14, "bottom": 22},

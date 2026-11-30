@@ -58,7 +58,9 @@ def dict_page() -> None:
             built_box = ui.column().classes("w-full gap-0")
 
     def alts_html(alts: list[str]) -> str:
-        return "".join(f'<span class="alt">{html.escape(a)}</span>' for a in alts)
+        bad = set(dic.missing_codes(alts))                 # KCD 데이터에 없는 코드는 보여 주지 않는다
+        return "".join(f'<span class="alt">{html.escape(a)}</span>' for a in alts if a not in bad) + \
+            (f'<span class="miss">KCD 데이터에 없는 코드 {len(bad)}개 숨김</span>' if bad else "")
 
     def render_missed() -> None:
         miss_box.clear()

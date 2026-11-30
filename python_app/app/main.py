@@ -186,7 +186,8 @@ NAV = [("search", "검색 · 코드 생성", "search", "/search"),
        ("dash", "대시보드", "bar_chart", "/dash"),
        ("users", "사용자 관리", "group", "/users"),
        ("kcd", "KCD 데이터", "storage", "/kcd"),
-       ("dict", "용어 사전", "spellcheck", "/dict")]
+       ("dict", "용어 사전", "spellcheck", "/dict"),
+       ("kcdlist", "KCD 데이터 목록", "table_view", "/kcd/list")]
 NAV_ROLES = {"dash": ("sysadmin", "orgadmin"), "users": ("sysadmin", "orgadmin"), "kcd": ("sysadmin",), "dict": ("sysadmin",)}
 # 메뉴에 마우스를 올렸을 때 보여 주는 기능 안내 (메뉴 이름 아래 한두 줄)
 NAV_DESC = {
@@ -199,12 +200,15 @@ NAV_DESC = {
     "dash": "코딩 이력과 사용자 활동을 일별 · 코드별 통계로 봅니다.",
     "users": "사용자 계정을 등록 · 수정하고 소속과 권한을 관리합니다.",
     "kcd": "KCD 상병마스터(코드 · 한글명 · 영문명)를 올리고 현재 적재 현황을 확인합니다.",
+    "kcdlist": "저장된 KCD 데이터를 그대로 목록으로 보고, 코드 · 상병명을 직접 찾아 확인합니다. (검증용)",
     "dict": "검색에서 못 찾은 용어를 확인하고, 동의어 · 약어를 용어 사전에 등록해 검색이 잘 되게 합니다.",
 }
 TITLES = {k: t for k, t, _, _ in NAV}
 TITLES["password"] = "비밀번호 변경"
 NAV_INFO = {k: (icon, href) for k, _, icon, href in NAV}
-NAV_GROUPS = [("조회", ["search", "index", "nlp"]), ("내 작업", ["history", "favs"]), ("관리", ["dash", "users", "kcd", "dict"])]
+# 하위 메뉴 — 상위 메뉴 바로 아래에 들여 보여 준다
+NAV_SUBS = {"search": "cond", "kcd": "kcdlist"}
+NAV_GROUPS = [("조회", ["search", "index", "nlp", "kcdlist"]), ("내 작업", ["history", "favs"]), ("관리", ["dash", "users", "kcd", "dict"])]
 SCOPE_SHORT = {"sysadmin": "시스템 전체 관리", "orgadmin": "소속 기관 관리", "user": "시스템 사용"}
 
 
@@ -386,6 +390,8 @@ def layout(active: str) -> None:
                         saved = [k for k in (its.get(title) or []) if k in default_groups[title]]
                         keys = saved + [k for k in default_groups[title] if k not in saved]
                         keys = [k for k in keys if not (k in NAV_ROLES and u["role"] not in NAV_ROLES[k])]
+                        if u["role"] in NAV_ROLES["kcd"]:      # 관리자에게는 ‘KCD 데이터’의 하위 메뉴로 보여 준다
+                            keys = [k for k in keys if k != "kcdlist"]
                         if keys:
                             out.append((title, keys))
                     return out
@@ -422,18 +428,20 @@ def layout(active: str) -> None:
                                                 with ui.element("span").classes("kcm-tile"):
                                                     ui.icon(icon).classes("text-lg")
                                                 ui.label(TITLES[key]).classes("kcm-lbl").style("white-space:nowrap")
-                                            if key == "search":      # 하위 메뉴(조건 설정) 접기·펴기 — 선택은 사용자별로 기억
-                                                sub_hidden = "sub:search" in (app.storage.user.get("nav_collapsed") or [])
+                                            sub = NAV_SUBS.get(key)
+                                            if sub:      # 하위 메뉴 접기·펴기 — 선택은 사용자별로 기억
+                                                sub_hidden = f"sub:{key}" in (app.storage.user.get("nav_collapsed") or [])
                                                 ui.button(icon="chevron_right" if sub_hidden else "expand_more", color=None,
-                                                          on_click=lambda: toggle_sub("sub:search")).props("flat dense round size=sm").classes("kcm-subtoggle").style(
+                                                          on_click=lambda _, k=key: toggle_sub(f"sub:{k}")).props("flat dense round size=sm").classes("kcm-subtoggle").style(
                                                     "margin-left:auto").tooltip("하위 메뉴 펴기" if sub_hidden else "하위 메뉴 숨기기").on("click.stop.prevent", lambda: None)
-                                        if key == "search" and ("sub:search" not in (app.storage.user.get("nav_collapsed") or []) or active == "cond"):
-                                            with ui.link(target="/cond").classes("kcm-item kcm-sub" + (" active" if active == "cond" else "")) as sub_lk:
-                                                sub_lk._props["title"] = f"조건 설정\n{NAV_DESC['cond']}"
+                                        if sub and (f"sub:{key}" not in (app.storage.user.get("nav_collapsed") or []) or active == sub):
+                                            sub_icon, sub_href = NAV_INFO[sub]
+                                            with ui.link(target=sub_href).classes("kcm-item kcm-sub" + (" active" if active == sub else "")) as sub_lk:
+                                                sub_lk._props["title"] = f"{TITLES[sub]}\n{NAV_DESC.get(sub, '')}"
                                                 with ui.row().classes("items-center no-wrap gap-2"):
                                                     with ui.element("span").classes("kcm-tile").style("width:24px;height:24px;border-radius:6px"):
-                                                        ui.icon("tune").classes("text-base")
-                                                    ui.label("조건 설정").classes("kcm-lbl").style("white-space:nowrap")
+                                                        ui.icon(sub_icon).classes("text-base")
+                                                    ui.label(TITLES[sub]).classes("kcm-lbl").style("white-space:nowrap")
 
                 def set_collapsed(name: str, on: bool) -> None:
                     cur = [x for x in (app.storage.user.get("nav_collapsed") or []) if x != name]
@@ -837,6 +845,8 @@ def kcd_page() -> None:
                 cur_sub.set_text(f"{len(rows):,}건 · 영문명 {en_n:,}건 · 성별/연령/주상병 부가정보 {ex_n:,}건 · 적재 {mm.get('at', '')}"
                                  + (f" · {mm['source']}" if mm.get("source") else ""))
             show_current()
+            ui.button("저장된 데이터 목록 보기 · 검색", icon="table_view", on_click=lambda: ui.navigate.to("/kcd/list")) \
+                .props("outline no-caps").classes("self-start")
 
         # ── 공공데이터포털 자동 불러오기
         with ui.column().classes("kcm-card w-full gap-3"):
@@ -944,7 +954,7 @@ def kcd_page() -> None:
                                 if r[2] != en:
                                     r[2] = en
                                     n += 1
-                        cur.update({"at": dt.datetime.now().strftime("%Y-%m-%d %H:%M"), "by": user()["id"]})
+                        cur.update({"at": dt.datetime.now().strftime("%Y-%m-%d %H:%M"), "by": user()["id"], "en_source": name})
                         store.put("global", "kcdMaster", cur, by=user()["id"])
                         get_index(fresh=True)
                         status.set_text(f"영문명 {n:,}건을 보탰습니다 (파일의 영문명 {len(eng):,}건 중)")
@@ -1052,7 +1062,7 @@ def _warm() -> None:
 
 app.on_startup(_warm)
 
-from . import phase2, phase3, phase4, phase5, phase6, phase7  # noqa: E402,F401  (2단계: 조건·색인·AI / 3단계: 이력·코드집·대시보드 / 4단계: 검색·정밀 분석)
+from . import phase2, phase3, phase4, phase5, phase6, phase7, phase8  # noqa: E402,F401  (2단계: 조건·색인·AI / 3단계: 이력·코드집·대시보드 / 4단계: 검색·정밀 분석)
 
 
 def run() -> None:

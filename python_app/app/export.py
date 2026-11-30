@@ -13,6 +13,7 @@ from xml.sax.saxutils import escape
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _SKELETON = os.path.join(_HERE, "assets", "hwpx_skeleton.hwpx")
+CODE_ORIGIN = "AI 선택 · KCD 데이터 대조 확인"
 
 
 def stamp() -> str:
@@ -33,11 +34,16 @@ def _sections(ctx: dict) -> list[tuple[str, list[list[str]] | list[str], str]]:
             out.append(("용어 · 약어 표", rows, "table"))
     if sel.get("c3") and ctx.get("codes"):
         names = ctx.get("names") or {}
-        rows = [["코드", "상병명", "구분", "정확도(%)", "근거"]]
+        rows = [["코드", "상병명", "구분", "정확도(%)", "근거", "출처"]]
         for c in ctx["codes"]:
             code = str(c.get("code", "")).strip().upper()
-            rows.append([code, names.get(code) or str(c.get("name_ko", "")), str(c.get("role", "")), str(c.get("confidence", "")), str(c.get("reason", ""))])
+            nm = names.get(code)
+            if not nm:                       # KCD 데이터에 없는 코드는 파일에도 넣지 않는다
+                continue
+            rows.append([code, nm, str(c.get("role", "")), str(c.get("confidence", "")), str(c.get("reason", "")), CODE_ORIGIN])
         out.append(("③ AI 해석 결과 · 코드 후보", rows, "table"))
+        notes = [f"코드·상병명 출처: {ctx.get('source') or ''}"] + ([ctx["excluded_note"]] if ctx.get("excluded_note") else [])
+        out.append(("출처", notes, "text"))
         if ctx.get("caution"):
             out.append(("주의", [str(ctx["caution"])], "text"))
         out.append(("", ["※ AI가 제안한 내용은 참고용이며 최종 코딩은 담당자의 확인이 필요합니다."], "text"))
@@ -76,7 +82,7 @@ def build_xlsx(ctx: dict) -> bytes:
                 c = ws.cell(row=i, column=1, value=line)
                 c.alignment = Alignment(wrap_text=True, vertical="top")
         else:
-            widths = {"코드": 12, "상병명": 44, "구분": 10, "정확도(%)": 11, "근거": 70, "용어·약어": 26, "한글 해석": 38, "영문": 40}
+            widths = {"코드": 12, "상병명": 44, "구분": 10, "정확도(%)": 11, "근거": 70, "출처": 30, "용어·약어": 26, "한글 해석": 38, "영문": 40}
             for j, h in enumerate(content[0], start=1):
                 c = ws.cell(row=3, column=j, value=h)
                 c.font = Font(bold=True)
@@ -107,7 +113,7 @@ _CP_BODY, _CP_SMALL = 1, 2
 _PP_LEFT, _PP_CELL_LEFT, _PP_CENTER = 12, 11, 20
 
 _COLS = {                   # 머리글 → (열 너비, 가운데 정렬 열 번호)
-    ("코드", "상병명", "구분", "정확도(%)", "근거"): ([5000, 11500, 3600, 3800, 18620], {0, 2, 3}),
+    ("코드", "상병명", "구분", "정확도(%)", "근거", "출처"): ([4600, 10200, 3400, 3600, 13120, 7600], {0, 2, 3}),
     ("용어·약어", "구분", "한글 해석", "영문"): ([9500, 3600, 13500, 15920], {1}),
 }
 

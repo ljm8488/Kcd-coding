@@ -51,11 +51,27 @@ def parse_alts(text: str) -> list[str]:
     return out
 
 
+_CODE_LIKE = re.compile(r"[A-Za-z]\d{2}(\.?\d{1,3})?")
+
+
+def missing_codes(alts: list[str]) -> list[str]:
+    """코드로 적은 항목 가운데 KCD 데이터에 없는 것"""
+    like = [a for a in alts if _CODE_LIKE.fullmatch(a.strip())]
+    if not like:
+        return []
+    have = {str(r[0]).upper() for r in store.kcd_master().get("rows") or []}
+    nodot = {c.replace(".", "") for c in have}
+    return [a for a in like if a.strip().upper() not in have and not ("." not in a and a.strip().upper() in nodot)]
+
+
 def save_entry(key: str, alts: list[str], by: str, src: str = "수동") -> None:
     key = (key or "").strip()
     alts = [a for a in alts if a]
     if not key or not alts:
         raise ValueError("입력어와 공식 명칭(또는 코드)을 모두 입력하세요.")
+    bad = missing_codes(alts)
+    if bad:
+        raise ValueError(f"KCD 데이터에 없는 코드가 있어 저장하지 않았습니다: {', '.join(bad)}")
     with _lock:
         ents = dict(entries(fresh=True))
         old = ents.get(key, {})

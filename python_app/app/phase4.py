@@ -8,7 +8,7 @@ from html import escape as esc
 
 from nicegui import app, run, ui
 
-from . import dictionary, gemini, rules, store
+from . import dictionary, gemini, kcd_gate, rules, store
 from .main import get_index, layout, require_login, save_ui_pref, user
 from .search import norm
 
@@ -83,18 +83,17 @@ def parse_age(v) -> int | None:
         return None
 
 
-def tree_paths(code: str) -> list[str]:
-    """3권 색인에서 이 코드(또는 하위 코드)가 나오는 경로"""
+def tree_paths(code: str, gate: "kcd_gate.Gate") -> list[str]:
+    """3권 색인에서 이 코드(또는 하위 코드)가 나오는 경로 — KCD 데이터에 있는 코드만"""
     trees = [t for t in (store.get("global", "ltTrees", []) or []) if isinstance(t, dict) and not t.get("retired")]
     out: list[str] = []
 
     def walk(n: dict, trail: list[str]) -> None:
         label = n.get("mod") or n.get("term") or n.get("label") or ""
         here = trail + ([label] if label else [])
-        c = str(n.get("code") or "").upper()
-        if c and (c == code or c.startswith(code) or code.startswith(c) and len(c) >= 3 and c == code[:len(c)]):
-            if c == code or c.startswith(code):
-                out.append(" › ".join(here) + f"  [{c}]")
+        c = gate.resolve(n.get("code"))
+        if c and c.startswith(code):
+            out.append(" › ".join(here) + f"  [{c}]")
         for k in n.get("kids") or []:
             if isinstance(k, dict):
                 walk(k, here)
@@ -115,6 +114,8 @@ def search_page() -> None:
     idx = get_index()
     fam = rules.get_family(idx)
     names = _names_of(idx)
+    gate = kcd_gate.get_gate(idx)
+    kcd_src = kcd_gate.source_label()
     from .phase2 import load_cond
     cond = load_cond()
     st = {"q": "", "sex": "", "age": None, "hits": [], "ai": None, "cmp": [], "orig": "", "note": ""}
@@ -124,9 +125,7 @@ def search_page() -> None:
         n = norm(ko)
         if not n:
             return ""
-        if n in norm_name:
-            return norm_name[n]
-        return next((r.code for r in idx.rows if n in norm(r.ko)), "")
+        return norm_name.get(n, "")
 
     ui.add_css(""".kcm-search .q-field__control{height:54px}.kcm-search input{font-size:17px;font-weight:500}
 .kcm-sbar{display:flex;align-items:center;gap:8px;width:100%}.kcm-sbar .kcm-search{flex:1 1 auto;min-width:0}
@@ -531,13 +530,15 @@ def search_page() -> None:
                                 ui.label(r["dept"]).style("font-size:14px;font-weight:700;white-space:nowrap")
                                 ui.html('<span style="display:inline-block;padding:2px 10px;border-radius:999px;font-weight:700;font-size:13px;'
                                         'background:var(--a200);border:1px solid var(--a300);color:var(--a900);font-family:ui-monospace,Menlo,monospace">'
-                                        f'{esc(r["code"] or "코드 없음")}</span>')
+                                        f'{esc(r["code"] or "이름이 일치하는 KCD 코드 없음")}</span>')
                                 ui.element("span").style("flex:1 1 0")
                                 ui.button("적용됨" if cur else "이 해석 적용", on_click=lambda _, r=r: apply_dept(r)).props(
                                     "dense no-caps size=sm " + ("unelevated color=primary" if cur else "outline")).style("white-space:nowrap")
                             ui.label(r["ko"]).style("font-size:15px;line-height:1.45;word-break:keep-all;overflow-wrap:anywhere" + (";font-weight:700" if cur else ""))
                             if r.get("abbr"):
                                 ui.label(r["abbr"]).classes("text-muted mono").style("font-size:12px")
+                            ui.label("출처: 진료과 용어 목록(내장)" + (f" · 코드: KCD 데이터에서 상병명이 똑같은 항목 ({gate.name(r['code'])})" if r["code"]
+                                     else " · KCD 데이터에 똑같은 상병명이 없어 코드를 붙이지 않았습니다")).classes("text-muted").style("font-size:11px;line-height:1.5")
 
 
         def apply_dept(r: dict) -> None:
@@ -585,8 +586,18 @@ def search_page() -> None:
                 groups: dict[str, list] = {}
                 for r in hits:
                     groups.setdefault(r.code[:3], []).append(r)
+                expanded = bool(idx.explain(st["q"])) or bool(st["note"])
+                loose = idx.is_relaxed(st["q"])
+
+                def basis(r) -> str:
+                    return kcd_gate.match_basis(r, st["q"], expanded, loose)
+                with ui.column().classes("w-full gap-0").style("padding:7px 12px;border:1px solid var(--color-divider);border-left:4px solid var(--ok);border-radius:8px;background:var(--surface)"):
+                    ui.label(f"✔ 아래 코드·상병명은 모두 적재된 KCD 데이터에 있는 항목입니다.  출처: {kcd_src}").style("font-size:12.5px;font-weight:600;line-height:1.5")
+                    ui.label("‘찾은 방법’은 검색어와 어떻게 맞았는지를 알려 줍니다. 어떤 코드를 쓸지는 담당자가 확인해야 합니다.").classes("text-muted").style("font-size:11.5px")
+                if loose:
+                    ui.label("⚠ 검색어와 정확히 맞는 항목이 없어 일부 단어만 맞는 KCD 항목을 보여 줍니다. 참고만 하세요.").style("font-size:12.5px;color:var(--warn);font-weight:600")
                 with ui.row().classes("w-full items-center justify-between no-wrap"):
-                    ui.label(f"결과는 · 코드 {len(hits)}개 · 계열 {len(groups)}개").classes("text-muted").style("font-size:12px")
+                    ui.label(f"결과 · 코드 {len(hits)}개 · 계열 {len(groups)}개").classes("text-muted").style("font-size:12px")
                     with ui.element("div").classes("kcm-seg"):
                         b1 = ui.element("button").classes("on" if st["view"] == "card" else "").on("click", lambda: set_view("card"))
                         with b1:
@@ -601,20 +612,22 @@ def search_page() -> None:
                     parts = []
                     for root, rows_ in shown_groups:
                         head = next((r for r in rows_ if r.code == root), rows_[0])
+                        head_en = head.en or f"{root} 계열"
                         cards = []
                         for i, r in enumerate(rows_[:6]):
                             v, _ = verdict(r.code)
                             lim = rules.restriction(r.code)
                             cards.append(
                                 f'<div class="kcm-cc{" first" if i == 0 else ""}">'
-                                f'<div class="r1"><span class="cd">{esc(r.code)}</span>{"<span class=kcm-tag>추천</span>" if i == 0 else ""}</div>'
+                                f'<div class="r1"><span class="cd">{esc(r.code)}</span>{"<span class=kcm-tag>1순위</span>" if i == 0 else ""}</div>'
                                 f'<div class="nm">{esc(r.ko)}</div><div class="mu">{esc(unit_label(r.code))}</div>'
                                 + (f'<div class="wr">제한: {esc(lim)}</div>' if lim else "")
                                 + (f'<div class="wr">{esc(v)}</div>' if v else "")
+                                + f'<div class="mu">KCD 데이터 · 찾은 방법: {esc(basis(r))}</div>'
                                 + f'<div class="ft"><button class="kcm-sb" data-kact="detail" data-code="{esc(r.code)}">정밀 분석</button></div></div>')
                         more = f'<div class="mu">… 외 {len(rows_) - 6}개 — 목록형에서 모두 볼 수 있습니다.</div>' if len(rows_) > 6 else ""
                         parts.append(
-                            f'<div class="kcm-card kcm-gc"><div class="kicker">{esc((head.en or f"{root} 계열").upper())}</div>'
+                            f'<div class="kcm-card kcm-gc"><div class="kicker">{esc(head_en.upper())}</div>'
                             f'<div class="gt">{esc(head.ko)}</div><div class="mu">{esc(root)} 계열 · 코드 {len(rows_)}개</div>'
                             f'<div class="cg">{"".join(cards)}</div>{more}'
                             f'<div class="gf"><button class="kcm-sb" data-kact="fav" data-code="{esc(head.code)}">☆ 즐겨찾기</button>'
@@ -627,13 +640,14 @@ def search_page() -> None:
                 rows = []
                 for r in hits:
                     v, _ = verdict(r.code)
-                    rows.append({"code": r.code, "ko": r.ko, "en": r.en, "limit": rules.restriction(r.code),
+                    rows.append({"code": r.code, "ko": r.ko, "en": r.en, "limit": rules.restriction(r.code), "basis": basis(r),
                                  "flag": v or ("하위 세분류 필요" if fam.has_child(r.code) else "")})
                 t = ui.table(columns=[
                     {"name": "code", "label": "코드", "field": "code", "align": "left", "sortable": True},
                     {"name": "ko", "label": "한글명", "field": "ko", "align": "left"},
                     {"name": "en", "label": "영문명", "field": "en", "align": "left"},
                     {"name": "limit", "label": "사용 제한", "field": "limit", "align": "left"},
+                    {"name": "basis", "label": "찾은 방법 (KCD 데이터)", "field": "basis", "align": "left"},
                     {"name": "flag", "label": "검증", "field": "flag", "align": "left"},
                     {"name": "act", "label": "", "field": "code", "align": "right"},
                 ], rows=rows, row_key="code", pagination=25).classes("w-full")
@@ -817,17 +831,18 @@ def search_page() -> None:
             render_bar()
             with ai_box:
                 if d is None:
-                    ui.label("색인 검색으로 부족할 때 사용하세요. 제안 코드는 상병마스터로 검증합니다.").classes("text-sm text-muted")
+                    ui.label("색인 검색으로 부족할 때 사용하세요. KCD 데이터에 있는 코드만 표시합니다.").classes("text-sm text-muted")
                     ui.button("AI로 해석 · 코드 찾기", on_click=run_ai).props("no-caps outline")
                     return
                 if isinstance(d, str):
                     ui.label(f"AI 검색 실패 — {d}").classes("text-sm text-muted")
                     ui.button("다시 시도", on_click=run_ai).props("no-caps flat")
                     return
+                ui.label("아래 용어 풀이와 지침은 AI가 쓴 참고 설명입니다 (KCD 데이터가 아닙니다).").classes("text-xs text-muted")
                 with ui.row().classes("w-full gap-6"):
-                    for lab, val in (("표준 병명", d.get("ko", "")), ("영문", d.get("en", "")),
-                                     ("해부학적 부위", d.get("anatomy", "")), ("질환 유형", d.get("type", "")),
-                                     ("약어 풀이", d.get("abbr", ""))):
+                    for lab, val in (("표준 병명 (AI 해석)", gate.scrub(d.get("ko", ""))), ("영문", gate.scrub(d.get("en", ""))),
+                                     ("해부학적 부위", gate.scrub(d.get("anatomy", ""))), ("질환 유형", gate.scrub(d.get("type", ""))),
+                                     ("약어 풀이", gate.scrub(d.get("abbr", "")))):
                         if val:
                             with ui.column().classes("gap-0"):
                                 ui.label(lab).classes("text-xs text-muted")
@@ -835,20 +850,22 @@ def search_page() -> None:
                 if d.get("synonyms"):
                     with ui.row().classes("gap-2 items-center"):
                         ui.label("관련 표기").classes("text-xs text-muted")
-                        for s in d["synonyms"][:8]:
+                        for s in [x for x in (gate.scrub(y) for y in d["synonyms"][:8]) if kcd_gate.REMOVED not in x]:
                             ui.button(s, on_click=lambda _, s=s: set_query(s)).props("outline dense no-caps size=sm")
                 if d.get("guide"):
                     with ui.column().classes("gap-1 w-full").style("border-left:3px solid var(--accent);padding:6px 10px;background:var(--accent-bg)"):
-                        ui.label("코딩 지침").classes("text-xs text-muted")
+                        ui.label("코딩 지침 (AI 작성 · 참고)").classes("text-xs text-muted")
                         for g in d["guide"]:
-                            ui.label("· " + g).classes("text-sm")
-                codes = d.get("codes", [])
-                ok = sum(1 for c in codes if str(c.get("code", "")).strip().upper() in names)
-                ui.label(f"제안 코드 · Gemini    색인 확인 {ok} / {len(codes)}").classes("text-xs text-muted")
+                            ui.label("· " + gate.scrub(g)).classes("text-sm")
+                checked = kcd_gate.gate_ai(gate, d)
+                codes = checked["codes"]
+                ui.label(f"AI가 고른 코드 중 KCD 데이터에 있는 코드 {len(codes)}건").classes("text-sm font-semibold")
+                ui.label(f"출처: {kcd_src} · 상병명은 KCD 데이터의 이름").classes("text-xs text-muted")
+                if checked["excluded"]:
+                    ui.label(f"⚠ AI가 낸 항목 중 {checked['excluded']}건은 {kcd_gate.NOT_IN_DATA}라서 표시하지 않았습니다.").classes("text-xs").style("color:var(--warn)")
                 with ui.element("div").classes("w-full").style("display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px"):
                     for c in codes:
-                        code = str(c.get("code", "")).strip().upper()
-                        known = names.get(code)
+                        code = c["code"]
                         v, _ = verdict(code)
                         with ui.column().classes("gap-1 cursor-pointer").style(
                                 "border:1px solid var(--divider);border-radius:10px;padding:10px 12px;background:var(--surface2)") \
@@ -856,9 +873,8 @@ def search_page() -> None:
                             with ui.row().classes("w-full justify-between items-baseline no-wrap"):
                                 ui.label(code).classes("text-lg font-bold").style("color:var(--accent-hi)")
                                 ui.label(f"{c.get('confidence', 0)}%").classes("text-xs font-bold")
-                            ui.label(known or c.get("name_ko", "")).classes("text-sm")
-                            ui.label("✔ 색인 확인" if known else "⚠ 색인 미수록 — 표제부 확인").classes("text-xs").style(
-                                "color:var(--ok)" if known else "color:var(--warn)")
+                            ui.label(c["name_ko"]).classes("text-sm")
+                            ui.label("✔ AI 선택 · KCD 데이터 대조 확인").classes("text-xs").style("color:var(--ok)")
                             if v:
                                 ui.label(v).classes("text-xs").style("color:var(--warn)")
                             if c.get("reason"):
@@ -866,7 +882,7 @@ def search_page() -> None:
                 ui.label("코드를 누르면 색인을 다시 검색합니다.").classes("text-xs text-muted")
                 # AI 해석이 맞다면 용어 사전에 저장 → 다음부터는 AI 없이 바로 찾는다
                 key = (st.get("orig") or st["q"] or "").strip()
-                good = [str(c.get("code", "")).strip().upper() for c in codes if str(c.get("code", "")).strip().upper() in names][:3]
+                good = [c["code"] for c in codes][:3]
                 alts = [a for a in [d.get("ko", "").strip()] if a and idx.search(a, 1)] + good
                 if key and alts:
                     saved = key in dictionary.entries()
@@ -1028,40 +1044,46 @@ def detail_page(code: str = "") -> None:
     layout("search")
     idx = get_index()
     fam = rules.Family(idx)
-    code = (code or "").strip().upper()
-    row = next((r for r in idx.rows if r.code.upper() == code), None)
+    gate = kcd_gate.get_gate(idx)
+    asked = (code or "").strip()
+    code = gate.resolve(asked)
+    row = gate.rows.get(code)
 
     with ui.column().classes("w-full max-w-5xl gap-3"):
         with ui.row().classes("items-center gap-2"):
             ui.button(icon="arrow_back", on_click=lambda: ui.navigate.to("/search")).props("flat round dense")
             ui.label("정밀 분석").classes("text-xl font-bold")
-        if not code:
+        if not asked:
             ui.label("검색 화면에서 코드를 골라 ‘정밀 분석’을 누르세요.").classes("text-muted")
+            return
+        if not row:
+            with ui.column().classes("kcm-card w-full gap-1"):
+                ui.label(f"요청한 항목은 {kcd_gate.NOT_IN_DATA}입니다. 코드를 표시하지 않습니다.").style("color:var(--warn);font-weight:700")
+                ui.label(f"기준 데이터: {kcd_gate.source_label()}").classes("text-sm text-muted")
+                ui.button("검색 화면에서 다시 찾기", icon="search", on_click=lambda: ui.navigate.to("/search")).props("no-caps outline")
             return
 
         with ui.column().classes("kcm-card w-full gap-1"):
             ui.label(code).classes("text-3xl font-bold").style("color:var(--accent-hi)")
-            if row:
-                ui.label(row.ko).classes("text-lg font-semibold")
-                if row.en:
-                    ui.label(row.en).classes("text-sm text-muted")
-                if row.syn:
-                    ui.label("동의어: " + ", ".join(row.syn)).classes("text-sm text-muted")
-            else:
-                ui.label("상병마스터에 없는 코드입니다 — 상위 계열만 표시합니다.").style("color:var(--warn)")
+            ui.label(row.ko).classes("text-lg font-semibold")
+            if row.en:
+                ui.label(row.en).classes("text-sm text-muted")
+            if row.syn:
+                ui.label("동의어: " + ", ".join(row.syn)).classes("text-sm text-muted")
+            ui.label(f"출처: {kcd_gate.source_label()}").classes("text-sm").style("color:var(--ok)")
             kids = fam.children(code)
             if fam.has_child(code):
                 ui.label("⚠ 하위 세분류가 있습니다. 최말단 코드까지 지정해야 청구할 수 있습니다.").classes("text-sm").style("color:var(--warn)")
-            elif row:
+            else:
                 ui.label("✔ 최말단 코드 — 청구 가능").classes("text-sm").style("color:var(--ok)")
 
             def to_favs() -> None:
                 from .phase3 import add_fav
-                ui.notify("코드집에 담았습니다." if add_fav(code, row.ko if row else "") else "이미 코드집에 있습니다.")
+                ui.notify("코드집에 담았습니다." if add_fav(code, row.ko) else "이미 코드집에 있습니다.")
 
             def to_hist() -> None:
                 from .phase3 import add_history
-                add_history(code, code, row.ko if row else "", "", "정밀 분석")
+                add_history(code, code, row.ko, "", "정밀 분석")
                 ui.notify("이력에 기록했습니다.", type="positive")
             with ui.row().classes("gap-2 pt-2"):
                 ui.button("코드집에 담기", icon="star", on_click=to_favs).props("no-caps outline")
@@ -1087,11 +1109,13 @@ def detail_page(code: str = "") -> None:
             if not notes:
                 ui.label("해당하는 사전 점검 규칙이 없습니다 (성별·연령 제한 없음, 주진단 가능).").classes("text-sm text-muted")
             for n in notes:
-                ui.label("· " + n).classes("text-sm")
+                ui.label("· " + gate.scrub(n)).classes("text-sm")
+            ui.label("출처: 앱에 내장된 사전 점검 규칙 (KCD 데이터가 아니므로 심사 기준 원문으로 확인하세요)").classes("text-muted").style("font-size:11px")
 
         with ui.row().classes("w-full no-wrap gap-3 items-start"):
             with ui.column().classes("kcm-card gap-2").style("flex:1 1 0;min-width:0"):
                 ui.label("하위 세분류").classes("font-semibold")
+                ui.label("KCD 데이터에서 이 코드로 시작하는 항목").classes("text-muted").style("font-size:11px")
                 if not kids:
                     ui.label("하위 코드가 없습니다.").classes("text-sm text-muted")
                 for k in kids[:60]:
@@ -1100,6 +1124,7 @@ def detail_page(code: str = "") -> None:
                         ui.label(fam.names.get(k, "")).classes("text-sm")
             with ui.column().classes("kcm-card gap-2").style("flex:1 1 0;min-width:0"):
                 ui.label("같은 계열 코드").classes("font-semibold")
+                ui.label("KCD 데이터에서 앞 3자리가 같은 항목").classes("text-muted").style("font-size:11px")
                 root = code[:3]
                 sib = [k for k in fam.keys if k.startswith(root) and k != code and not fam.has_child(k)][:40]
                 if not sib:
@@ -1111,7 +1136,8 @@ def detail_page(code: str = "") -> None:
 
         with ui.column().classes("kcm-card w-full gap-1"):
             ui.label("3권 색인에서의 위치").classes("font-semibold")
-            paths = tree_paths(code)
+            ui.label("출처: 등록된 3권 색인 데이터 · 코드는 KCD 데이터에 있는 것만").classes("text-muted").style("font-size:11px")
+            paths = tree_paths(code, gate)
             if not paths:
                 ui.label("3권 색인에서 이 코드를 찾지 못했습니다.").classes("text-sm text-muted")
             for p in paths:
@@ -1120,6 +1146,7 @@ def detail_page(code: str = "") -> None:
         with ui.column().classes("kcm-card w-full gap-2"):
             ui.label("AI 코딩 지침").classes("font-semibold")
             out = ui.markdown("").classes("text-sm")
+            cited = ui.column().classes("w-full gap-0")
             status = ui.label("").classes("text-sm text-muted")
 
             async def ask() -> None:
@@ -1128,9 +1155,17 @@ def detail_page(code: str = "") -> None:
                           "형식: 1) 이 코드가 쓰이는 상황 2) 흔한 오류·삭감 사유 3) 함께/대신 고려할 코드. 각 항목 2~3줄 이내, 불확실하면 확인이 필요하다고 쓰세요.")
                 try:
                     txt = await run.io_bound(gemini.generate, sysmsg,
-                                             [{"text": f"코드: {code}\n명칭: {row.ko if row else ''}\n영문: {row.en if row else ''}"}], None, 1500)
+                                             [{"text": f"코드: {code}\n명칭: {row.ko}\n영문: {row.en}"}], None, 1500)
+                    txt = gate.scrub(txt)                 # AI가 쓴 글에서 KCD 데이터에 없는 코드는 지운다
                     out.set_content(txt)
-                    status.set_text("AI 해석은 참고용입니다 — 최종 판단은 코더가 합니다.")
+                    cited.clear()
+                    with cited:
+                        found = gate.codes_in(txt)
+                        if found:
+                            ui.label(f"글에 나온 코드의 KCD 데이터 상병명 — 출처: {kcd_gate.source_label()}").classes("text-muted").style("font-size:12px;font-weight:600")
+                            for c_ in found:
+                                ui.label(f"{c_}  {gate.name(c_)}").classes("text-sm")
+                    status.set_text("AI가 쓴 설명은 참고용이며 KCD 데이터가 아닙니다 — 상병명은 위의 KCD 데이터 이름으로 확인하세요.")
                 except Exception as ex:  # noqa: BLE001
                     status.set_text(f"실패 — {ex}")
             ui.button("AI 지침 보기", icon="auto_awesome", on_click=ask).props("no-caps outline")

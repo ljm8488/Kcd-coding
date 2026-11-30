@@ -10,7 +10,7 @@ import uuid
 from fastapi.responses import Response
 from nicegui import app, run, ui
 
-from . import export, gemini, pii, store, terms, work
+from . import export, gemini, kcd_gate, pii, store, terms, work
 from .main import get_index, layout, require_login, save_ui_pref, user
 from .search import norm
 
@@ -187,7 +187,7 @@ def index_page() -> None:
     trees = store.get("global", "ltTrees", []) or []
     trees = [t for t in trees if isinstance(t, dict) and not t.get("retired")]
     idx = get_index()
-    names = {r.code: r.ko for r in idx.rows}
+    gate = kcd_gate.get_gate(idx)
     cur = {"t": None}
 
     with ui.column().classes("w-full max-w-5xl gap-4"):
@@ -207,15 +207,19 @@ def index_page() -> None:
                 if not isinstance(n, dict):
                     continue
                 label = n.get("mod") or n.get("label") or n.get("term") or ""
-                code = n.get("code") or ""
+                raw = str(n.get("code") or "").strip()
+                code = gate.resolve(raw)                    # KCD 데이터에 있는 코드만 표시
                 kids = n.get("kids") or []
                 with ui.row().classes("w-full items-center justify-between no-wrap").style(
                         f"padding:7px 8px 7px {8 + depth * 20}px;border-bottom:1px solid var(--color-divider)"):
                     ui.label("– " + label).style("font-size:14px;" + ("" if not kids else "font-weight:600"))
+                    if raw and not code:
+                        ui.label("KCD 데이터에 없는 코드 — 표시하지 않음").style("font-size:11.5px;color:var(--warn);flex:none")
                     if code:
                         with ui.row().classes("items-center gap-3 no-wrap"):
                             ui.label(code).classes("mono").style("font-weight:700;color:var(--accent-hi)").on(
-                                "click", lambda _, c=code: ui.navigate.to(f"/detail?code={c}")).classes("cursor-pointer")
+                                "click", lambda _, c=code: ui.navigate.to(f"/detail?code={c}")).classes("cursor-pointer").tooltip(
+                                f"KCD 데이터: {code} {gate.name(code)}")
                             ui.label("하위 있음" if kids else "최종").classes("text-muted").style("font-size:11px;width:52px;text-align:right")
                 if isinstance(kids, list) and kids:
                     walk(kids, depth + 1)
@@ -224,10 +228,12 @@ def index_page() -> None:
             cur["t"] = t
             detail.clear()
             with detail:
-                code = t.get("code", "")
+                code = gate.resolve(t.get("code", ""))
                 with ui.row().classes("w-full items-baseline justify-between no-wrap"):
                     ui.label(f"{t.get('term', '')} (선도어) {code}").classes("kicker")
-                ui.label(names.get(code, t.get("term", ""))).style("font-family:var(--font-heading);font-weight:600;font-size:24px")
+                ui.label(gate.name(code) or t.get("term", "")).style("font-family:var(--font-heading);font-weight:600;font-size:24px")
+                ui.label(f"출처: 선도어·수식어는 등록된 3권 색인 데이터 · 코드는 KCD 데이터에 있는 것만 표시 ({kcd_gate.source_label()})") \
+                    .classes("text-muted").style("font-size:11.5px")
                 if t.get("syn"):
                     ui.label("동의어: " + ", ".join(t["syn"])).classes("text-muted").style("font-size:12px")
                 kids = t.get("kids") or []
@@ -240,7 +246,7 @@ def index_page() -> None:
         def refresh() -> None:
             s = norm(q.value or "")
             chips.clear()
-            hits = [t for t in trees if not s or any(s in k for k in [norm(t.get("term", "")), norm(t.get("code", ""))] + [norm(x) for x in (t.get("syn") or [])])]
+            hits = [t for t in trees if not s or any(s in k for k in [norm(t.get("term", "")), norm(gate.resolve(t.get("code", "")))] + [norm(x) for x in (t.get("syn") or [])])]
             cnt.set_text(f"선도어 {len(hits)}개")
             with chips:
                 for t in hits[:300]:
@@ -334,6 +340,8 @@ window.kcmSnip=function(){
     idx = get_index()
     fam = rules.Family(idx)
     names = {r.code.upper(): r.ko for r in idx.rows}
+    gate = kcd_gate.get_gate(idx)                    # AI가 낸 코드는 KCD 데이터에 있는 것만 통과시킨다
+    kcd_src = kcd_gate.source_label()
     cond = load_cond()
     # 작업 보관 — 다른 메뉴에 다녀와도 판독·해석 내용이 남는다 (서버 메모리에만, 로그아웃·30분 미사용 시 삭제)
     wkey = f"{user()['id']}|{app.storage.browser.get('id', '')}"
@@ -341,6 +349,8 @@ window.kcmSnip=function(){
     restored = bool(st) and bool(str(st.get("text", "")).strip() or st.get("terms") or st.get("ai_last") or st.get("docs"))
     if st is None:
         st = work.put(wkey, {"docs": [], "terms": []})   # docs: [{name, mime, data, sel}]
+    if st.get("ai_last"):                            # 보관해 둔 결과도 지금의 KCD 데이터로 다시 확인한다
+        st["ai_last"] = kcd_gate.gate_ai(gate, st["ai_last"])
     restored_min = work.minutes_ago(st) if restored else 0
 
     with ui.column().classes("w-full max-w-6xl gap-4"):
@@ -821,6 +831,7 @@ window.kcmSnip=function(){
             try:
                 gl = [(r["term"], r["meaning"]) for r in st["terms"] if r.get("term") and r.get("meaning")]
                 m = await run.io_bound(gemini.translate_lines, [terms.block_text(b) if b != [""] else "" for b in terms.blocks(text)], gl)   # 문장(덩어리) 단위로 번역
+                m = {i: gate.scrub(v, keep=text) for i, v in m.items()}      # 원문에 없던 미확인 코드는 지운다
                 st["tr"] = {"sig": hash(text), "map": m}
                 terms_status.set_text(f"AI 번역 {len(m)}줄 — 참고용입니다. 틀린 번역이 있을 수 있어 원문과 함께 확인하세요.")
             except Exception as ex:  # noqa: BLE001
@@ -888,14 +899,17 @@ window.kcmSnip=function(){
             terms_status.set_text("내장 사전으로 해석했습니다. AI가 나머지 의학용어를 해석하는 중입니다…")
             render_terms()
             try:
-                ai = [a for a in await run.io_bound(gemini.interpret_terms, text) if terms.appears(str(a.get("term", "")), text)]
+                def checked(items: list) -> list:      # AI 해석 글에 섞인 코드도 KCD 데이터에 있는 것만 남긴다
+                    return [{**a, "meaning": gate.scrub(a.get("meaning", ""), keep=text), "english": gate.scrub(a.get("english", ""), keep=text),
+                             "note": gate.scrub(a.get("note", ""))} for a in items if terms.appears(str(a.get("term", "")), text)]
+                ai = checked(await run.io_bound(gemini.interpret_terms, text))
                 merged = terms.merge(local, ai)
                 # 2차 보완 — 1차에서 해석되지 않고 남은 영어 표현만 모아 다시 해석시킨다 (누락 방지)
                 rest = terms.residual_english(text, merged)
                 if rest:
                     terms_status.set_text(f"1차 해석 {len(merged)}건 — 남은 영어 표현 {len(rest)}개를 보완 해석하는 중…")
                     try:
-                        more = [a for a in await run.io_bound(gemini.interpret_phrases, rest, text) if terms.appears(str(a.get("term", "")), text)]
+                        more = checked(await run.io_bound(gemini.interpret_phrases, rest, text))
                         merged = terms.merge(merged, more)
                     except Exception:  # noqa: BLE001
                         pass                       # 보완 실패해도 1차 결과는 그대로 쓴다
@@ -1045,10 +1059,11 @@ window.kcmSnip=function(){
                 btn.enable()
                 return
             btn.enable()
-            codes = res.get("codes", [])
+            checked_res = kcd_gate.gate_ai(gate, res)       # KCD 데이터에 있는 코드만 남긴다
+            codes = checked_res["codes"]
             min_acc = int(cond["minAcc"])
             shown = [c for c in codes if int(c.get("confidence", 0)) >= min_acc]
-            st["ai_last"] = {"codes": shown, "caution": res.get("caution", "")}      # 인쇄용으로 보관
+            st["ai_last"] = {**checked_res, "codes": shown}      # 인쇄용으로 보관
             rt["ai"], rt["ai_n"] = "done", len(shown)
             render_rbar()
             status.set_text(f"후보 {len(shown)}건" + (f" (정확도 {min_acc}% 미만 {len(codes) - len(shown)}건 숨김)" if len(shown) != len(codes) else ""))
@@ -1077,9 +1092,17 @@ window.kcmSnip=function(){
                     ui.button(icon="history", on_click=lambda _, code=code, nm=nm, conf=conf: save_hist(code, nm, conf)).props(sz).tooltip("이력에 기록")
                     ui.button(icon="manage_search", on_click=lambda _, code=code: ui.navigate.to(f"/detail?code={code}")).props(sz).tooltip("정밀 분석")
 
+            ex_note = kcd_gate.excluded_note(st.get("ai_last") or {})
             with out:
+                if shown or ex_note:
+                    with ui.column().classes("w-full gap-0").style("padding:7px 10px;border:1px solid var(--color-divider);border-left:4px solid var(--ok);border-radius:8px"):
+                        ui.label("✔ KCD 데이터에 있는 코드만 표시합니다 — 코드는 AI가 골랐고, 상병명은 KCD 데이터의 이름입니다.").style("font-size:12px;font-weight:600")
+                        ui.label(f"출처: {kcd_src}").classes("text-muted").style("font-size:11.5px")
+                if ex_note:
+                    ui.label("⚠ " + ex_note).style("font-size:12.5px;color:var(--warn);font-weight:600")
                 if not shown:
-                    ui.html('<div class="kcm-empty"><span style="font-size:26px">✦</span>‘AI 해석 실행’을 누르면<br>KCD 코드 후보가 여기에 나타납니다.</div>')
+                    ui.html('<div class="kcm-empty">표시할 코드 후보가 없습니다.</div>' if ex_note else
+                            '<div class="kcm-empty"><span style="font-size:26px">✦</span>‘AI 해석 실행’을 누르면<br>KCD 코드 후보가 여기에 나타납니다.</div>')
                 elif view == "list":
                     # 요약 목록 — 한 줄에 코드 · 상병명 · 정확도 (근거·경고는 마우스를 올리면 표시)
                     grid = "display:grid;grid-template-columns:78px minmax(0,1fr) 46px auto;gap:8px;align-items:center;padding:6px 4px;border-bottom:1px solid var(--color-divider)"
@@ -1087,11 +1110,10 @@ window.kcmSnip=function(){
                         for h in ("코드", "상병명", "정확도", ""):
                             ui.label(h)
                     for c in shown:
-                        code = str(c.get("code", "")).strip().upper()
-                        known = names.get(code)
-                        nm = known or c.get("name_ko", "")
+                        code = c["code"]
+                        nm = gate.name(code)
                         warn = [m for m in (rules.sex_issue(code, s), rules.age_issue(code, a)) if m]
-                        tip = (c.get("reason", "") + ("\n⚠ 상병마스터에 없는 코드입니다 — 직접 확인하세요." if not known else "") + "".join("\n⚠ " + m for m in warn)).strip()
+                        tip = (c.get("reason", "") + "".join("\n⚠ " + gate.scrub(m) for m in warn) + f"\n출처: {export.CODE_ORIGIN}").strip()
                         with ui.element("div").classes("w-full").style(grid):
                             ui.label(code).classes("font-bold mono").style("color:var(--accent-hi)")
                             with ui.row().classes("items-center gap-1 no-wrap").style("min-width:0"):
@@ -1099,30 +1121,29 @@ window.kcmSnip=function(){
                                 rl = c.get("role") or ("주진단" if c.get("primary") else "")
                                 if rl:
                                     ui.html(f'<span class="kcm-chip {"" if rl == "주진단" else "off"}" style="flex:none">{ {"주진단": "주", "부진단": "부"}.get(rl, rl) }</span>').tooltip(rl)
-                                if not known or warn:
+                                if warn:
                                     ui.icon("warning", color="warning").classes("text-base").tooltip(tip)
                             ui.label(f"{c.get('confidence', 0)}%").classes("font-bold")
                             actions(code, nm, c.get("confidence", 0), True)
                 else:
                     for c in shown:
-                        code = str(c.get("code", "")).strip().upper()
-                        known = names.get(code)
+                        code = c["code"]
+                        nm = gate.name(code)
                         warn = [m for m in (rules.sex_issue(code, s), rules.age_issue(code, a)) if m]
                         with ui.row().classes("kcm-card w-full items-start no-wrap gap-4"):
                             ui.label(code).classes("text-lg font-bold").style("min-width:72px;color:var(--accent-hi)")
                             with ui.column().classes("gap-1 grow"):
-                                ui.label(known or c.get("name_ko", "")).classes("font-semibold")
+                                ui.label(nm).classes("font-semibold")
                                 ui.label(c.get("reason", "")).classes("text-sm text-muted")
-                                if not known:
-                                    ui.label("⚠ 상병마스터에 없는 코드입니다 — 직접 확인하세요.").classes("text-sm").style("color:var(--warn)")
                                 for m in warn:
-                                    ui.label("⚠ " + m).classes("text-sm").style("color:var(--warn)")
+                                    ui.label("⚠ " + gate.scrub(m)).classes("text-sm").style("color:var(--warn)")
+                                ui.label(f"출처: {export.CODE_ORIGIN}").style("font-size:11px;color:var(--ok)")
                             with ui.column().classes("items-end gap-1"):
                                 ui.label(f"{c.get('confidence', 0)}%").classes("font-bold")
                                 rl = c.get("role") or ("주진단" if c.get("primary") else "")
                                 if rl:
                                     ui.badge("주진단 후보" if rl == "주진단" else rl).props("" if rl == "주진단" else "outline")
-                                actions(code, known or c.get("name_ko", ""), c.get("confidence", 0), False)
+                                actions(code, nm, c.get("confidence", 0), False)
                 if caution:
                     ui.label("주의: " + caution).classes("text-sm text-muted")
 
@@ -1153,9 +1174,14 @@ window.kcmSnip=function(){
                     parts.append("<h3>용어 · 약어 표</h3><table><tr><th>용어·약어</th><th>구분</th><th>해석</th></tr>" + rows + "</table>")
             ai = (st.get("ai_last") or {}).get("codes") or []
             if sel.get("c3") and ai:
-                rows = "".join(f"<tr><td class='c'>{e(str(c.get('code', '')))}</td><td>{e(names.get(str(c.get('code', '')).strip().upper()) or str(c.get('name_ko', '')))}</td>"
-                               f"<td class='c'>{e(str(c.get('role', '')))}</td><td class='c'>{e(str(c.get('confidence', '')))}%</td><td>{e(str(c.get('reason', '')))}</td></tr>" for c in ai)
-                parts.append("<h2>③ AI 해석 결과 · 코드 후보</h2><table><tr><th>코드</th><th>상병명</th><th>구분</th><th>정확도</th><th>근거</th></tr>" + rows + "</table>")
+                rows = "".join(f"<tr><td class='c'>{e(c['code'])}</td><td>{e(gate.name(c['code']))}</td>"
+                               f"<td class='c'>{e(str(c.get('role', '')))}</td><td class='c'>{e(str(c.get('confidence', '')))}%</td><td>{e(str(c.get('reason', '')))}</td>"
+                               f"<td>{e(export.CODE_ORIGIN)}</td></tr>" for c in ai if gate.has(c.get("code")))
+                parts.append("<h2>③ AI 해석 결과 · 코드 후보</h2><table><tr><th>코드</th><th>상병명</th><th>구분</th><th>정확도</th><th>근거</th><th>출처</th></tr>" + rows + "</table>")
+                parts.append(f"<p class='meta'>코드·상병명 출처: {e(kcd_src)}</p>")
+                note_ex = kcd_gate.excluded_note(st.get("ai_last") or {})
+                if note_ex:
+                    parts.append(f"<p class='meta'>{e(note_ex)}</p>")
                 if (st.get("ai_last") or {}).get("caution"):
                     parts.append(f"<p class='meta'>주의: {e(st['ai_last']['caution'])}</p>")
             if sel.get("c3"):
@@ -1248,7 +1274,8 @@ window.kcmSnip=function(){
             ai = st.get("ai_last") or {}
             return {"title": "의무기록(소견서) 판독 결과", "meta": meta, "text": text, "annotated": (terms.pairs_plain(terms.doc_pairs(text, st["terms"], cur_tr(text))) if app.storage.user.get("doc_view", "lines") != "inline"
                          else terms.annotate_plain(text, st["terms"])),
-                    "terms": st["terms"], "codes": ai.get("codes") or [], "caution": ai.get("caution", ""), "sel": sel, "names": names}
+                    "terms": st["terms"], "codes": ai.get("codes") or [], "caution": ai.get("caution", ""), "sel": sel, "names": names,
+                    "source": kcd_src, "excluded_note": kcd_gate.excluded_note(ai)}
 
         def print_result() -> None:
             """인쇄 · 미리보기 · 내려받기 창 — 인쇄할 칸을 고르면 오른쪽 미리보기가 바로 바뀌고, 인쇄·PDF·Excel·한글 파일 모두 같은 선택을 따른다.
