@@ -570,9 +570,13 @@ def users_page() -> None:
                         with ui.column().classes("gap-1").style("align-items:flex-start;min-width:0"):
                             ui.html(f'<span class="kcm-chip">{"admin · 전체" if role == "sysadmin" else ROLE_LABEL.get(role, role)}</span>')
                             if role != "sysadmin":
-                                have, full = len(perms.allowed(role, a)), len(perms.role_menus(role))
+                                mine, base = perms.allowed(role, a), perms.role_menus(role)
+                                have, full = len(mine & set(base)), len(base)
                                 if have < full:
                                     ui.html(f'<span class="kcm-chip warn">메뉴 {have} / {full}</span>')
+                                for k in perms.GRANTABLE:
+                                    if k in mine:
+                                        ui.html(f'<span class="kcm-chip">+ {perms.LABEL[k]}</span>')
                         with ui.row().classes("items-center gap-2 no-wrap"):
                             ui.html(f'<span class="kcm-chip {"ok" if st["ok"] else "warn"}">{kind}</span>')
                             if a.get("pwTemp"):
@@ -600,7 +604,8 @@ def users_page() -> None:
         org_map = {o["id"]: o for o in store.orgs(fresh=True)}
         f = {"name": a.get("name", ""), "emp": str(a.get("empNo", "")), "org": a.get("orgId"), "dept": a.get("dept") or None,
              "title": a.get("title") or None, "role": map_role(a.get("role")), "nolimit": bool(a.get("noLimit", True)),
-             "from": a.get("from", ""), "to": a.get("to", ""), "pw": "", "deny": set(a.get("menuDeny") or [])}
+             "from": a.get("from", ""), "to": a.get("to", ""), "pw": "", "deny": set(a.get("menuDeny") or []),
+             "grant": set(a.get("menuGrant") or [])}
         # 기관 관리자는 자신이 쓸 수 있는 메뉴만 켜고 끌 수 있다
         grantable = set(perms.ALL) if is_sys else perms.allowed(me["role"], next((x for x in store.accounts() if x["id"] == me["id"]), None))
         with ui.dialog() as dlg, ui.card().classes("kcm-card kcm-ue"):
@@ -691,19 +696,32 @@ def users_page() -> None:
                         with ui.row().classes("gap-2"):
                             ui.button("모두 허용", on_click=lambda: set_all(True)).props("outline dense no-caps size=sm")
                             ui.button("모두 해제", on_click=lambda: set_all(False)).props("outline dense no-caps size=sm")
+                        # 따로 허용하는 메뉴(용어 사전)는 시스템 관리자에게만 보인다 — ‘모두 허용 · 해제’에는 들어가지 않는다
+                        extra = [k for k in perms.GRANTABLE if k not in usable] if is_sys else []
+
+                        def give(key: str, on: bool) -> None:
+                            f["grant"].add(key) if on else f["grant"].discard(key)
+
                         for group, items in perms.GROUPS:
-                            shown = [(k, t) for k, t in items if k in usable]
+                            shown = [(k, t) for k, t in items if k in usable or k in extra]
                             if not shown:
                                 continue
                             with ui.element("div").classes("kcm-ue-menu"):
                                 ui.label(group).classes("grp")
                                 with ui.element("div").classes("kcm-ue-checks"):
                                     for k, t in shown:
+                                        if k in extra:
+                                            ui.checkbox(f"{t} (따로 허용)", value=k in f["grant"],
+                                                        on_change=lambda e, k=k: give(k, bool(e.value))).props("dense").style("padding:5px 0;font-size:14px")
+                                            continue
                                         blocked = k == "cond" and "search" in f["deny"]
                                         box = ui.checkbox(t, value=k not in f["deny"] and not blocked,
                                                           on_change=lambda e, k=k: toggle(k, bool(e.value))).props("dense").style("padding:5px 0;font-size:14px")
                                         if k not in grantable or blocked:
                                             box.disable()
+                        if extra:
+                            ui.label("‘따로 허용’ 항목은 기본이 꺼짐이며 시스템 관리자만 바꿀 수 있습니다. 용어 사전에서 고친 내용은 모든 기관의 검색과 AI 자동 코딩에 적용됩니다.") \
+                                .style("font-size:12.5px;line-height:1.5;color:var(--warn);font-weight:600")
                 role_sel.on_value_change(lambda _: draw_menus())
                 draw_menus()
 
@@ -733,6 +751,12 @@ def users_page() -> None:
                                 x["menuDeny"] = deny
                             else:
                                 x.pop("menuDeny", None)
+                            if is_sys:              # 따로 허용은 시스템 관리자만 바꾼다 (기관 관리자가 저장해도 그대로 남는다)
+                                give_ = sorted(k for k in f["grant"] if k in perms.GRANTABLE) if f["role"] != "sysadmin" else []
+                                if give_:
+                                    x["menuGrant"] = give_
+                                else:
+                                    x.pop("menuGrant", None)
                 save_accounts(accs)
                 dlg.close()
                 ui.notify("저장했습니다.", type="positive")

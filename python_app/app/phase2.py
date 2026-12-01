@@ -11,7 +11,7 @@ import uuid
 from fastapi.responses import Response
 from nicegui import app, run, ui
 
-from . import detail_view, export, gemini, kcd_gate, pii, store, terms, work
+from . import amr, detail_view, dictionary, export, gemini, kcd_gate, pii, store, terms, work
 from .main import get_index, layout, require_login, save_ui_pref, user
 from .search import norm
 from .searchbox import SearchBox, settled
@@ -830,6 +830,8 @@ window.kcmSnip=function(){
                     ui.label("보기 방식").classes("kcm-seglbl")
                     seg_group({"card": ("view_module", "카드형"), "list": ("view_list", "요약 목록")}, app.storage.user.get("ai_view", "card"),
                               set_ai_view, "눌러서 코드 후보를 카드(근거 포함) 또는 한 줄 요약 목록으로 바꿔 봅니다")
+                amr_box = ui.column().classes("kcm-card w-full gap-2 no-wrap").style("flex:none;max-height:240px;overflow:auto")
+                amr_box.set_visibility(False)
                 out = ui.column().classes("w-full gap-2 kcm-scroll").props('data-kcm-grid="nlp-codes"')
                 with out:
                     ui.html('<div class="kcm-empty"><span style="font-size:26px">✦</span>‘AI 해석 실행’을 누르면<br>KCD 코드 후보가 여기에 나타납니다.</div>')
@@ -945,6 +947,7 @@ window.kcmSnip=function(){
             terms_box.clear()
             rows = st["terms"]
             render_doc()
+            render_amr()
             terms_exp._props["label"] = f"용어 · 약어 표 ({len(rows)}건)" if rows else "용어 · 약어 표"
             terms_exp.update()
             with terms_box:
@@ -978,16 +981,72 @@ window.kcmSnip=function(){
             else:
                 ui.notify("반영할 약어가 없거나 이미 해석이 붙어 있습니다.")
 
-        def local_now() -> list:
-            """내장 사전으로 즉시 해석 — AI 코딩에도 함께 전달된다"""
+        def local_rows(text_: str) -> list:
+            """AI 없이 하는 해석 — 같은 표기는 내성균 약어표 → 용어 사전 → 내장 사전 → KCD 영문명 순으로 앞의 것을 쓴다"""
             from .phase4 import DEPT_LEX
-            text_ = (box.value or "").strip()
-            loc = terms.local_terms(text_, DEPT_LEX.get(cond["dept"], {}).get("terms"), _union())
-            seen = {r["term"].lower() for r in loc}
-            # 영어 의학용어(pneumonia 등)는 KCD 영문명으로 즉시 한글 해석 — AI 없이도 나온다
-            loc += [r for r in terms.english_terms(text_, store.kcd_master().get("rows") or []) if r["term"].lower() not in seen]
-            st["terms"] = loc
+            try:
+                custom = terms.dict_terms(text_, dictionary.entries(), gate)
+            except Exception:  # noqa: BLE001
+                custom = []                       # 용어 사전을 못 읽어도 나머지 해석은 한다
+            return terms.first_wins(
+                amr.term_rows(amr.detect(text_)),
+                custom,
+                terms.local_terms(text_, DEPT_LEX.get(cond["dept"], {}).get("terms"), _union()),
+                # 영어 의학용어(pneumonia 등)는 KCD 영문명으로 즉시 한글 해석 — AI 없이도 나온다
+                terms.english_terms(text_, store.kcd_master().get("rows") or []))
+
+        def local_now() -> list:
+            """사전으로 즉시 해석 — AI 코딩에도 함께 전달된다"""
+            st["terms"] = local_rows((box.value or "").strip())
             return st["terms"]
+
+        def render_amr() -> None:
+            """내성균 약어 점검 — AI 없이 바로. 지금 본문 기준으로 다시 그린다."""
+            found = amr.detect(pii.clean(box.value or ""))
+            amr_box.clear()
+            amr_box.set_visibility(bool(found))
+            if not found:
+                return
+            tone = {"infection": "var(--color-accent)", "carrier": "var(--ok)", "unclear": "var(--warn)", "unlisted": "var(--warn)"}
+
+            def code_lines(title: str, codes: list, dim: bool) -> None:
+                have = [c for c in codes if gate.has(c)]
+                if not codes:
+                    return
+                ui.label(title).style("font-size:12px;font-weight:700" + (";color:var(--warn)" if dim else ""))
+                for c in have:
+                    with ui.row().classes("items-center gap-2 no-wrap w-full").style("opacity:.8" if dim else ""):
+                        ui.label(c).classes("mono font-bold").style("min-width:62px;color:var(--accent-hi)")
+                        ui.label(gate.name(c)).style("font-size:13px;line-height:1.4;min-width:0").classes("grow")
+                        ui.button(icon="manage_search", on_click=lambda _, c=c: detail_view.open_detail(c)).props("flat round dense size=sm").tooltip("정밀 분석")
+                if len(have) < len(codes):
+                    ui.label(f"KCD 데이터에 없는 코드 {len(codes) - len(have)}개는 표시하지 않았습니다.").style("font-size:12px;color:var(--warn)")
+
+            with amr_box:
+                opened = st.get("amr_open", True)
+
+                def flip() -> None:
+                    st["amr_open"] = not st.get("amr_open", True)
+                    render_amr()
+                with ui.row().classes("items-center gap-2 w-full no-wrap"):
+                    ui.label(f"{amr.TITLE} {len(found)}건").style("font-weight:800;font-size:14px;white-space:nowrap")
+                    ui.html(f'<span class="kcm-chip warn">{amr.DRAFT}</span>')
+                    ui.space()
+                    ui.button("접기" if opened else "펼치기", icon="expand_less" if opened else "expand_more", on_click=flip).props("flat dense no-caps size=sm")
+                if not opened:                       # 접어도 약어별 판정은 한 줄로 보인다
+                    ui.label(" · ".join(f"{f['term']} {amr.STATUS[f['status']]}" for f in found)).style("font-size:12.5px;line-height:1.5")
+                    return
+                for f in found:
+                    a = amr.advise(f)
+                    with ui.column().classes("w-full gap-1").style(
+                            f"padding:6px 10px;border:1px solid var(--color-divider);border-left:4px solid {tone.get(f['status'], 'var(--muted)')};border-radius:8px"):
+                        ui.label(f"{f['term']} · {amr.meaning(f['key'])} — {amr.STATUS[f['status']]}").style("font-weight:700;font-size:13.5px")
+                        ui.label(f"본문: {f['clause']}").classes("text-muted").style("font-size:12px;overflow-wrap:anywhere")
+                        code_lines("보균 코드 후보" if f["status"] == "carrier" else "부가코드 후보", a["codes"], False)
+                        code_lines("감염으로 확인되면 검토할 조합 (지금은 후보가 아닙니다)", a["pending"], True)
+                        for n_ in a["notes"]:
+                            ui.label("· " + n_).style("font-size:12px;line-height:1.5")
+                ui.label(f"{amr.SOURCE} ({kcd_src})").classes("text-muted").style("font-size:11px")
 
         async def interpret() -> None:
             text = pii.clean((box.value or "")).strip()
@@ -1003,7 +1062,7 @@ window.kcmSnip=function(){
             try:
                 def checked(items: list) -> list:      # AI 해석 글에 섞인 코드도 KCD 데이터에 있는 것만 남긴다
                     return [{**a, "meaning": gate.scrub(a.get("meaning", ""), keep=text), "english": gate.scrub(a.get("english", ""), keep=text),
-                             "note": gate.scrub(a.get("note", ""))} for a in items if terms.appears(str(a.get("term", "")), text)]
+                             "note": gate.scrub(a.get("note", ""))} for a in amr.drop_ai_terms(items) if terms.appears(str(a.get("term", "")), text)]
                 ai = checked(await run.io_bound(gemini.interpret_terms, text))
                 merged = terms.merge(local, ai)
                 # 2차 보완 — 1차에서 해석되지 않고 남은 영어 표현만 모아 다시 해석시킨다 (누락 방지)
@@ -1016,7 +1075,7 @@ window.kcmSnip=function(){
                     except Exception:  # noqa: BLE001
                         pass                       # 보완 실패해도 1차 결과는 그대로 쓴다
                 st["terms"] = merged
-                terms_status.set_text(f"해석 {len(st['terms'])}건 — 내장 사전 {sum(1 for r in st['terms'] if r['src'] == '내장 사전')}건 · AI {sum(1 for r in st['terms'] if r['src'] == 'AI')}건")
+                terms_status.set_text(f"해석 {len(st['terms'])}건 — 사전 · KCD {sum(1 for r in st['terms'] if r['src'] != 'AI')}건 · AI {sum(1 for r in st['terms'] if r['src'] == 'AI')}건")
                 rt["terms"] = "done"
             except Exception as ex:  # noqa: BLE001
                 terms_status.set_text(f"AI 해석은 건너뛰었습니다 — {ex} (내장 사전 결과만 표시)")
@@ -1150,8 +1209,13 @@ window.kcmSnip=function(){
             render_rbar()
             out.clear()
             try:
-                extra = "; ".join(f"{r['term']}={r['meaning']}" for r in st["terms"][:30])
-                send_text = text + (f"\n\n[약어·용어 해석] {extra}" if extra else "")
+                found = amr.detect(text)
+                # 지금 본문의 해석만 보낸다 — 앞서 AI가 해석한 용어는 지금 본문에도 있을 때만
+                rows_ = terms.first_wins(local_rows(text), [r for r in st["terms"] if r.get("src") == "AI" and terms.appears(r["term"], text)])
+                extra = "; ".join(f"{r['term']}={r['meaning']}" for r in rows_[:30])
+                hint = (f"\n\n[약어·용어 해석] {extra}" if extra else "") + (("\n\n" + amr.ai_hint(found)) if found else "")
+                send_text = text[:max(0, 20000 - len(hint))] + hint      # AI 입력 한도 안에서 해석 · 규칙이 잘리지 않게
+                render_amr()
                 res = await run.io_bound(gemini.suggest, send_text, cond["dept"], cond["purpose"])
             except Exception as ex:  # noqa: BLE001
                 status.set_text(f"실패 — {ex}")
@@ -1163,7 +1227,7 @@ window.kcmSnip=function(){
                 return
             btn.enable()
             checked_res = kcd_gate.gate_ai(gate, res)       # KCD 데이터에 있는 코드만 남긴다
-            codes = checked_res["codes"]
+            codes = checked_res["codes"] = amr.review_ai(checked_res["codes"], found)
             min_acc = int(cond["minAcc"])
             shown = [c for c in codes if int(c.get("confidence", 0)) >= min_acc]
             st["ai_last"] = {**checked_res, "codes": shown}      # 인쇄용으로 보관
@@ -1215,8 +1279,8 @@ window.kcmSnip=function(){
                     for c in shown:
                         code = c["code"]
                         nm = gate.name(code)
-                        warn = [m for m in (rules.sex_issue(code, s), rules.age_issue(code, a)) if m]
-                        tip = (c.get("reason", "") + "".join("\n⚠ " + gate.scrub(m) for m in warn) + f"\n출처: {export.CODE_ORIGIN}").strip()
+                        warn = [m for m in (rules.sex_issue(code, s), rules.age_issue(code, a), c.get("amr_warn")) if m]
+                        tip =(c.get("reason", "") + "".join("\n⚠ " + gate.scrub(m) for m in warn) + f"\n출처: {export.CODE_ORIGIN}").strip()
                         with ui.element("div").classes("w-full kcm-gr").style(grid):
                             ui.label(code).classes("font-bold mono").style("color:var(--accent-hi)")
                             with ui.row().classes("items-center gap-1 no-wrap").style("min-width:0"):
@@ -1232,7 +1296,7 @@ window.kcmSnip=function(){
                     for c in shown:
                         code = c["code"]
                         nm = gate.name(code)
-                        warn = [m for m in (rules.sex_issue(code, s), rules.age_issue(code, a)) if m]
+                        warn = [m for m in (rules.sex_issue(code, s), rules.age_issue(code, a), c.get("amr_warn")) if m]
                         with ui.row().classes("kcm-card w-full items-start no-wrap gap-4"):
                             ui.label(code).classes("text-lg font-bold").style("min-width:72px;color:var(--accent-hi)")
                             with ui.column().classes("gap-1 grow"):
@@ -1479,6 +1543,8 @@ window.kcmSnip=function(){
                 box.set_value(masked)
                 ui.notify(f"개인정보를 가렸습니다 — {pii.summary(pc)}", type="info", icon="visibility_off", timeout=6000)
             text = masked.strip()
+            if st["tchg"] == tid:
+                render_amr()                       # 글을 지우거나 바꾸면 약어 점검도 바로 맞춘다
             if st["tchg"] != tid or len(text) < 3 or st.get("ocr") == "busy" or rt["terms"] == "busy":
                 return
             rows = local_now()

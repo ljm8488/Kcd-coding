@@ -7,7 +7,7 @@ from nicegui import run, ui
 
 from . import dictionary as dic
 from . import lexicon
-from .main import get_index, layout, require_login, user
+from .main import get_index, layout, my_menus, require_login, user
 from .search import norm
 
 CSS = """
@@ -31,17 +31,26 @@ CSS = """
 
 @ui.page("/dict")
 def dict_page() -> None:
-    if not require_login(("sysadmin",)):
+    if not require_login():          # 시스템 관리자, 또는 시스템 관리자가 ‘용어 사전’을 따로 허용한 계정 (perms.can_open)
         return
     layout("dict")
     ui.add_css(CSS)
     me = user()["id"]
     st = {"q": "", "bq": ""}
 
+    def still_allowed() -> bool:
+        """화면을 열어 둔 사이에 권한이 꺼졌으면 저장 · 삭제를 막는다"""
+        u = user()
+        if u and "dict" in my_menus(u):
+            return True
+        ui.notify("용어 사전 권한이 없습니다. 시스템 관리자에게 문의하세요.", type="negative")
+        return False
+
     with ui.column().classes("w-full gap-4 kcm-dict"):
         ui.label("용어 사전").classes("kcm-h1")
         ui.label("검색이 못 찾은 말(구어·약어·영문)을 공식 상병명이나 코드와 연결해 두면, 다음부터 모든 사용자가 바로 찾을 수 있습니다. "
-                 "AI가 풀어 준 해석을 저장한 항목도 여기서 고칠 수 있습니다.").classes("hint")
+                 "AI가 풀어 준 해석을 저장한 항목도 여기서 고칠 수 있습니다. "
+                 "AI 자동 코딩은 이 화면에서 직접 등록하거나 고쳐 저장한 항목만 읽습니다.").classes("hint")
 
         # ───────── 등록된 용어
         with ui.column().classes("kcm-card w-full gap-2"):
@@ -94,6 +103,8 @@ def dict_page() -> None:
                 ui.label(f"상위 50개만 표시 · 전체 {len(m)}개").classes("text-muted").style("font-size:12px;padding:6px 12px")
 
     def forget(q: str) -> None:
+        if not still_allowed():
+            return
         dic.forget_missed(q, me)
         render_missed()
 
@@ -129,6 +140,8 @@ def dict_page() -> None:
                 ui.button("취소", on_click=dlg.close).props("flat no-caps")
 
                 def ok() -> None:
+                    if not still_allowed():
+                        return
                     dic.delete_entry(k, me)
                     dlg.close()
                     ui.notify("삭제했습니다.")
@@ -166,6 +179,8 @@ def dict_page() -> None:
                 preview()
 
             def save() -> None:
+                if not still_allowed():
+                    return
                 try:
                     dic.save_entry(k_inp.value or "", dic.parse_alts(a_inp.value or ""), me, "수동")
                 except ValueError as ex:

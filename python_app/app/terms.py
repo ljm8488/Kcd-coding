@@ -62,6 +62,47 @@ def local_terms(text: str, dept_terms: list[list[str]] | None = None, union: dic
     return sorted(found.values(), key=lambda r: -r["n"])
 
 
+def dict_terms(text: str, entries: dict, gate) -> list[dict]:
+    """용어 사전 화면에서 직접 등록 · 편집한 항목 가운데 본문에 있는 것 — AI 자동 코딩에도 함께 전달한다.
+    검색 화면에서 저장한 AI 해석(src='AI 해석')은 사람이 확인한 것으로 보지 않아 쓰지 않는다. 코드는 KCD 데이터에 있는 것만."""
+    out: list[dict] = []
+    for key, v in (entries or {}).items():
+        k = str(key).strip()
+        if len(k) < 2 or v.get("src") != "수동":
+            continue
+        if k.isascii():
+            # 3글자 이하 약어는 적힌 대소문자 그대로(또는 모두 대문자)일 때만 — 일반 단어와 섞이지 않게
+            forms = [k, k.upper()] if len(k) <= 3 else [k]
+            m = re.search(r"(?<![A-Za-z0-9])(?:" + "|".join(map(re.escape, forms)) + r")(?![A-Za-z0-9])",
+                          text or "", 0 if len(k) <= 3 else re.I)
+        else:
+            m = re.search(re.escape(k), text or "")
+        if not m:
+            continue
+        parts = []
+        for alt in v.get("alts", []):
+            a = str(alt).strip()
+            if re.fullmatch(r"[A-Za-z]\d{2}(\.?\d{1,3})?", a):
+                code = gate.resolve(a)
+                if code:
+                    parts.append(f"{code} {gate.name(code)}")
+            elif a:
+                parts.append(gate.scrub(a))
+        if parts:
+            out.append({"term": m.group(0), "kind": "약어" if k.isascii() and len(k) <= 12 else "용어", "meaning": " / ".join(parts),
+                        "english": "", "note": "", "src": "용어 사전", "n": 1})
+    return out
+
+
+def first_wins(*groups: list[dict]) -> list[dict]:
+    """여러 해석 목록을 합친다 — 같은 표기는 앞 목록의 것을 쓴다"""
+    out: dict[str, dict] = {}
+    for group in groups:
+        for r in group:
+            out.setdefault(str(r.get("term", "")).lower(), r)
+    return list(out.values())
+
+
 _EN_CACHE: dict = {"key": None, "map": {}}
 _EN_STOP = {"other", "others", "unspecified", "acute", "chronic", "disease", "diseases", "disorder", "disorders", "syndrome", "injury",
             "infection", "tumor", "neoplasm", "failure", "benign", "malignant", "primary", "secondary", "primary", "mild", "severe",
