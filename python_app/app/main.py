@@ -17,7 +17,7 @@ from nicegui import app, ui
 
 from . import colresize, detail_view, kcd_sync, perms, searchbox, store
 from .search import KcdIndex
-from .security import ROLE_LABEL, acc_status, authenticate, is_gmail, pw_key
+from .security import ROLE_LABEL, acc_status, authenticate, pw_key
 
 _index: dict = {"at": None, "idx": None}
 
@@ -599,7 +599,7 @@ def login_page() -> None:
     orgs = [o for o in store.orgs() if o.get("active", True)]
     org_opts = {o["id"]: o["name"] for o in orgs}
     state = {"mode": "emp", "org": next(iter(org_opts), ""), "id": "", "pw": "", "save": False}
-    MODES = {"emp": ("사번", "사번", "예: 1001"), "gmail": ("Gmail", "Gmail 주소", "name@gmail.com"),
+    MODES = {"emp": ("사번", "사번", "예: 1001"), "gmail": ("이메일", "이메일 주소", "name@example.com"),
              "admin": ("시스템 관리자", "관리자 ID", "admin")}
 
     dm = apply_theme()
@@ -608,7 +608,7 @@ def login_page() -> None:
     with ui.element("div").style("min-height:calc(100vh / var(--z, 1));width:100%;display:grid;place-items:center;padding:40px 20px"):
         with ui.column().classes("gap-0").style("width:min(420px,100%)"):
             ui.label("심사 코딩마스터").style("font-family:var(--font-heading);font-weight:600;font-size:38px;line-height:1.12;white-space:nowrap")
-            ui.label("사번 또는 Gmail을 입력하면 소속기관이 표시됩니다.").classes("text-muted").style("font-size:13px;margin:6px 0 24px")
+            ui.label("사번 또는 이메일을 입력하면 소속기관이 표시됩니다.").classes("text-muted").style("font-size:13px;margin:6px 0 24px")
             with ui.column().classes("kcm-card w-full gap-4").style("padding:22px"):
                 err = ui.label("").style("display:none;border:1px solid var(--color-accent);border-radius:10px;background:var(--a100);"
                                          "padding:10px 12px;font-size:13px;color:var(--a900)")
@@ -742,7 +742,7 @@ def login_page() -> None:
                         return
                     if state["mode"] != "admin" and not state["org"]:
                         login_failed(ip, ident_key)
-                        err.set_text("등록된 아이디가 아닙니다. 사번 또는 Gmail을 다시 확인하세요." if state["id"].strip() else "아이디를 입력하세요.")
+                        err.set_text("등록된 아이디가 아닙니다. 사번 또는 이메일을 다시 확인하세요." if state["id"].strip() else "아이디를 입력하세요.")
                         err.style("display:block")
                         return
                     u, msg = authenticate(state["mode"], state["id"], state["pw"], state["org"], accounts or [], all_orgs or [], sysad)

@@ -9,7 +9,7 @@ from nicegui import app, ui
 
 from . import perms, store
 from .main import layout, require_login, user
-from .security import ROLE_LABEL, acc_status, hash_strong, is_gmail, map_role, pw_key
+from .security import ROLE_LABEL, acc_status, hash_strong, is_email, map_role, pw_key
 
 CSS = """
 .kcm-chip{display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;background:var(--a200);border:1px solid var(--a300);color:var(--a900);white-space:nowrap}
@@ -130,7 +130,7 @@ def users_page() -> None:
     with ui.column().classes("w-full gap-4").style("max-width:1200px"):
         ui.label("사용자 관리").classes("kcm-h1")
         ui.label(("시스템 관리자 — 모든 기관과 사용자를 관리합니다. " if is_sys else "기관 관리자 — 소속 기관의 사용자를 관리합니다. ")
-                 + "사용자는 소속기관과 사번 또는 Gmail로 로그인하고, 활성 여부와 유효기간으로 사용을 제어합니다.") \
+                 + "사용자는 소속기관과 사번 또는 이메일로 로그인하고, 활성 여부와 유효기간으로 사용을 제어합니다.") \
             .classes("text-muted").style("font-size:13px;margin-top:-8px")
         ui.html('<div style="display:inline-flex;gap:8px;align-items:center;border:1px solid var(--color-divider);padding:5px 12px;font-size:12px;width:fit-content">'
                 '<span style="width:8px;height:8px;border-radius:50%;background:var(--ok)"></span><b>자동 저장</b>'
@@ -441,14 +441,14 @@ def users_page() -> None:
         with reg_box:
             with ui.row().classes("w-full items-center justify-between"):
                 ui.label("신규 사용자 등록").classes("kcm-sec-h")
-                ui.label("Gmail 주소로 로그인합니다. 등록 후 목록의 ‘편집’에서 비밀번호를 지정하거나 초기화해 전달하세요.").classes("text-muted").style("font-size:11px")
+                ui.label("이메일 주소(Gmail · 기관 메일 모두 가능)로 로그인합니다. 등록 후 목록의 ‘편집’에서 비밀번호를 지정하거나 초기화해 전달하세요.").classes("text-muted").style("font-size:11px")
             with ui.row().classes("w-full items-center gap-2").style("flex-wrap:wrap"):
                 ui.input(placeholder="사번").props("dense outlined").classes("w-36").bind_value(f, "emp")
                 ui.input(placeholder="이름").props("dense outlined").classes("w-36").bind_value(f, "name")
                 org_sel = ui.select({o["id"]: o["name"] for o in orgs}, value=f["org"]).props("dense outlined").classes("w-56")
                 dept_sel = ui.select(org_map[f["org"]].get("depts") or [], value=None, label="부서").props("dense outlined clearable").classes("w-40")
                 title_sel = ui.select(org_map[f["org"]].get("titles") or [], value=None, label="직책").props("dense outlined clearable").classes("w-40")
-                ui.input(placeholder="name@gmail.com").props("dense outlined").classes("grow").style("min-width:200px").bind_value(f, "mail")
+                ui.input(placeholder="이메일 (예: aaaa@core.kr)").props("dense outlined").classes("grow").style("min-width:200px").bind_value(f, "mail")
 
                 def org_changed(e) -> None:
                     f["org"] = e.value
@@ -498,12 +498,12 @@ def users_page() -> None:
     def register(f: dict) -> None:
         mail = (f["mail"] or "").strip().lower()
         name = (f["name"] or "").strip()
-        if not name or not is_gmail(mail):
-            ui.notify("이름과 올바른 Gmail 주소(@gmail.com)를 입력하세요.", type="negative")
+        if not name or not is_email(mail):
+            ui.notify("이름과 올바른 이메일 주소를 입력하세요 (예: name@gmail.com, aaaa@core.kr).", type="negative")
             return
         accs = store.accounts(fresh=True)
         if any(str(a["id"]).lower() == mail for a in accs):
-            ui.notify("이미 등록된 Gmail입니다.", type="negative")
+            ui.notify("이미 등록된 이메일입니다.", type="negative")
             return
         emp = (f["emp"] or "").strip()
         if emp and any(a.get("orgId") == f["org"] and str(a.get("empNo", "")).lower() == emp.lower() for a in accs):
@@ -543,7 +543,7 @@ def users_page() -> None:
                 ui.select(opts, value=flt["org"], on_change=lambda e: (flt.update(org=e.value), render_list())).props("dense outlined").classes("w-52")
                 ui.select({"": "전체 상태", "사용 중": "사용 중", "예약": "예약", "만료": "만료", "비활성": "비활성"}, value=flt["status"],
                           on_change=lambda e: (flt.update(status=e.value), render_list())).props("dense outlined").classes("w-40")
-                s = ui.input(placeholder="사번 · 이름 · Gmail · 부서 · 직책 검색", value=flt["q"]).props("dense outlined clearable").classes("grow").style("min-width:200px")
+                s = ui.input(placeholder="사번 · 이름 · 이메일 · 부서 · 직책 검색", value=flt["q"]).props("dense outlined clearable").classes("grow").style("min-width:200px")
                 s.on("keydown.enter", lambda: (flt.update(q=s.value or ""), render_list()))
                 s.on("blur", lambda: (flt.update(q=s.value or ""), render_list()) if (s.value or "") != flt["q"] else None)
                 for k, n in counts.items():
@@ -551,7 +551,7 @@ def users_page() -> None:
                 ui.label(f"{len(shown)}명 표시 · 관리 대상 {len(rows)}명").classes("text-muted").style("font-size:12px")
             with ui.element("div").style("width:100%").props('data-kcm-grid="users" data-kcm-min="761"'):
                 with ui.element("div").classes("kcm-urow head kcm-gr kcm-gh"):
-                    for h in ("사번 · 이름", "소속기관 · 부서", "Gmail", "권한", "상태 · 유효기간", "활성", ""):
+                    for h in ("사번 · 이름", "소속기관 · 부서", "이메일", "권한", "상태 · 유효기간", "활성", ""):
                         ui.label(h)
                 if not shown:
                     ui.label("조건에 맞는 사용자가 없습니다.").classes("text-muted").style("padding:16px 8px")

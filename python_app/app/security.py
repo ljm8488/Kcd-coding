@@ -76,8 +76,12 @@ def pw_matches(rec: dict, ident: str, pw: str) -> tuple[bool, bool]:
     return False, False
 
 
-def is_gmail(x: str) -> bool:
-    return bool(re.fullmatch(r"[a-z0-9._%+-]+@(gmail|googlemail)\.com", (x or "").strip(), re.I))
+def is_email(x: str) -> bool:
+    """로그인에 쓰는 이메일 형식 — Gmail 뿐 아니라 기관 메일(aaaa@core.kr) 등 어느 도메인이나. 도메인은 점이 있어야 하고 끝은 글자 2자 이상."""
+    s = (x or "").strip()
+    local = r"[a-z0-9_%+\-]+(?:\.[a-z0-9_%+\-]+)*"                    # 점으로 시작 · 끝나거나 두 번 이어지지 않게
+    domain = r"(?:[a-z0-9](?:[a-z0-9\-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}"
+    return len(s) <= 254 and bool(re.fullmatch(local + "@" + domain, s, re.I | re.A))
 
 
 def today_str() -> str:
@@ -119,18 +123,18 @@ def authenticate(mode: str, ident: str, pw: str, org_id: str, accounts: list[dic
         return {"id": "admin", "role": "sysadmin", "orgId": org_id, "name": "시스템 관리자",
                 "via": "admin", "pwTemp": bool(sa.get("pwTemp")) or not sys_admin, "legacyPw": legacy}, ""
     if not ident or not pw:
-        return None, ("사번" if mode == "emp" else "Gmail") + "과 비밀번호를 입력하세요."
+        return None, ("사번과" if mode == "emp" else "이메일과") + " 비밀번호를 입력하세요."
     if mode == "emp":
         acc = next((x for x in accounts if x.get("orgId") == org_id
                     and str(x.get("empNo", "")).lower() == ident.lower()), None)
         if not acc:
             return None, f"선택한 소속기관에 등록되지 않은 사번입니다 ({ident})."
     else:
-        if not is_gmail(ident):
-            return None, "Gmail 주소(@gmail.com)로 입력하세요."
+        if not is_email(ident):
+            return None, "이메일 주소 형식으로 입력하세요 (예: name@gmail.com, aaaa@core.kr)."
         acc = next((x for x in accounts if str(x.get("id", "")).lower() == ident.lower()), None)
         if not acc or acc.get("orgId") != org_id:
-            return None, f"선택한 소속기관에 등록되지 않은 Gmail입니다 ({ident})."
+            return None, f"선택한 소속기관에 등록되지 않은 이메일입니다 ({ident})."
     if not acc.get("pwHash") and not acc.get("pwHash2"):
         return None, "비밀번호가 아직 지정되지 않았습니다 — 기관 관리자에게 비밀번호 초기화를 요청하세요."
     ok, legacy = pw_matches(acc, acc["id"], pw)
@@ -140,5 +144,5 @@ def authenticate(mode: str, ident: str, pw: str, org_id: str, accounts: list[dic
     if not st["ok"]:
         return None, st["msg"]
     return {"id": acc["id"], "role": map_role(acc.get("role")), "orgId": acc.get("orgId"),
-            "name": acc.get("name", ""), "via": "사번" if mode == "emp" else "Gmail",
+            "name": acc.get("name", ""), "via": "사번" if mode == "emp" else "이메일",
             "pwTemp": bool(acc.get("pwTemp")), "legacyPw": legacy}, ""

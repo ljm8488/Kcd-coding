@@ -30,7 +30,7 @@ python run.py            # http://localhost:8080
 | global / kcdMaster, ltTrees | 예전 방식의 상병마스터(전환 정보가 없을 때 사용 · 이전 웹앱용), 3권 색인 |
 | global / termDict, missedQueries | 현장 용어 사전, 못 찾은 검색어 기록 |
 | global / orgGemKey | 기관 공용 Gemini 키 |
-| user:<Gmail> / cond, history, favs, uiPref | 사용자별 조건·이력·코드집·화면 설정 |
+| user:<이메일> / cond, history, favs, uiPref | 사용자별 조건·이력·코드집·화면 설정 |
 
 ## 주요 기능
 - **검색**: 한글·영문·약어·구어·코드를 한 번에 찾는다(실시간). 용어 사전으로 구어를 공식 상병명으로 풀고, 사전에 없는 `OO암`·`x cancer`는 "OO의 악성 신생물"로 자동 해석한다.
