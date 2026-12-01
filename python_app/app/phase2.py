@@ -1078,7 +1078,8 @@ window.kcmSnip=function(){
                     with ui.row().classes("items-center gap-2 no-wrap w-full").style("opacity:.8" if dim else ""):
                         ui.label(c).classes("mono font-bold").style("min-width:62px;color:var(--accent-hi)")
                         ui.label(gate.name(c)).style("font-size:13px;line-height:1.4;min-width:0").classes("grow")
-                        ui.button(icon="manage_search", on_click=lambda _, c=c: detail_view.open_detail(c)).props("flat round dense size=sm").tooltip("정밀 분석")
+                        ui.button("정밀 분석", icon="manage_search", color=None, on_click=lambda _, c=c: detail_view.open_detail(c)) \
+                            .props(f'unelevated dense no-caps size=sm aria-label="{c} 정밀 분석"').classes("kcm-3d").style("flex:none")
                 if len(have) < len(codes):
                     ui.label(f"KCD 데이터에 없는 코드 {len(codes) - len(have)}개는 표시하지 않았습니다.").style("font-size:12px;color:var(--warn)")
 
