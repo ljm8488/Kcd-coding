@@ -18,8 +18,11 @@ ANAT_EN = json.loads(r'''{"손목뼈":"Carpal bones","손가락뼈":"Phalanges o
 BAD = re.compile(r"chimp|monkey|ape\b|gorilla|primate|mouse|mice|\brat\b|\bcat\b|feline|dog|canine|\bpig|swine|sheep|goat|\bcow|cattle|bovine|horse|equine|camel|rabbit|chicken|bird|avian|fish|frog|reptile|lizard|snake|whale|dolphin|insect|animal|veterinar|vertebrate|mammal|\bjar\b|food|dish|cuisine|market|[؀-ۿ]", re.I)
 FOREIGN = re.compile(r"[-_ (](ar|es|esp|fr|de|ru|fa|he|ur|zh|ja|ko|pt|it|uk|pl|tr|ca|eu|gl|hu|cs|nl|sv|vi|th|id|ro|bg|sr|hr|el|ta|hi|bn|ms|fi|da|no|sk|sl|lt|lv|et|mk|sq|az|ka|hy|kk|uz)(\)|[-_ .]|$)", re.I)
 EN_LAB = re.compile(r"[-_ (](en|eng|english|labeled|labelled)(\)|[-_ .]|$)", re.I)
-MEDICAL = re.compile(r"mri|\bct\b|x-?ray|radiograph|scan|histo|patholog|micrograph|blausen|diagram|illustration|human|gray|sobotta|patient|tumou?r|carcinoma|fracture", re.I)
-HUMAN_ANAT = re.compile(r"gray|sobotta|blausen|human|homo sapiens|\bman\b|woman|male|female|anatomy of the", re.I)
+# 'gray' 만으로는 받지 않는다 — 회색(gray) 동물 · 비행기 · 거리 이름이 섞인다. 해부학 책 'Gray’s Anatomy' 도판 표기만 인정한다
+_GRAY_PLATE = r"^gray\s?\d{2,4}(?![\d)])|gray['’]?s[\s_]anatomy"
+MEDICAL = re.compile(r"mri|\bct\b|x-?ray|radiograph|scan|histo|patholog|micrograph|blausen|diagram|illustration|human|" + _GRAY_PLATE
+                     + r"|sobotta|patient|tumou?r|carcinoma|fracture", re.I)
+HUMAN_ANAT = re.compile(_GRAY_PLATE + r"|sobotta|blausen|\bhuman\b|homo sapiens|\banatom", re.I)
 JUNK = re.compile(r"logo|icon|symbol|wiki|commons|question_book|ambox|edit-clear|padlock|flag|portal|disambig|crystal|nuvola|stub|text-x|folder|sound|speaker|lock-|red_pog|blue_pog|location", re.I)
 IMG_RE = re.compile(r"x-?ray|radiograph|\bct\b|mri|scan", re.I)
 
@@ -131,8 +134,8 @@ async def find_images(site_ko: str, dis_ko: str, en_label: str, fetch_many) -> d
         for (u, _, fn), tx in zip(jobs, texts):
             add(fn(tx))
     if not cand and term:   # 질환 이미지가 없으면 부위 해부도
-        brand = re.compile(r"gray|sobotta|blausen", re.I)
-        qs = [f"Gray {term}", f"Sobotta {term}"]
+        brand = re.compile(_GRAY_PLATE + r"|sobotta|blausen", re.I)
+        qs = [f"Gray's anatomy {term}", f"Sobotta {term}", f"human {term} anatomy"]
         texts = await fetch_many([commons_url(q) for q in qs])
         for tx in texts:
             add(parse_commons(tx, HUMAN_ANAT, site_rel, brand))

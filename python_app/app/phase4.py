@@ -70,8 +70,35 @@ def _names_of(idx) -> dict:
     return n
 
 
+# 한 글자 부위는 낱말 속 글자와 헷갈린다(반'코'마이신 · 중'간' · 범'위' · '발'열) — 낱말의 첫머리(앞말 허용)이고
+# 뒤가 비었거나 아래 의학 표현으로 이어질 때만 부위로 본다
+_PART_PREFIX = re.compile(r"^(?:급성|만성|아급성|좌측|우측|양측|원발성|전이성|속발성|외상성|감염성|세균성|바이러스성|알코올성|지방|재발성)+")
+_PART_NEXT = tuple(TYPES) + ("암", "염", "렴", "의", "에", "부위", "질환", "경변", "경화", "부전", "손상", "수술", "혈전", "색전", "농양",
+                             "부종", "섬유", "결핵", "용종", "동맥", "정맥")
+# 두 글자 이상 부위 이름이 들어 있지만 부위가 아닌 말
+_PART_NOT = {"대장": ("대장균",), "인두": ("인두유종",), "다리": ("기다리",), "직장": ("직장인", "직장생활")}
+
+
+def find_part(q: str) -> str:
+    """검색어에 들어 있는 해부학적 부위 (긴 이름 먼저). 확실하지 않으면 빈 문자열."""
+    words = [w for w in re.split(r"[\s,./·()\[\]+\-]+", q or "") if w]
+    for part in _ANAT_SORTED:
+        for w in words:
+            if len(part) > 1:
+                text = w
+                for no in _PART_NOT.get(part, ()):
+                    text = text.replace(no, " ")
+                if part in text:
+                    return part
+                continue
+            rest = _PART_PREFIX.sub("", w)
+            if rest.startswith(part) and (len(rest) == 1 or rest[1:].startswith(_PART_NEXT)):
+                return part
+    return ""
+
+
 def split_query(q: str) -> tuple[str, str]:
-    a = next((x for x in _ANAT_SORTED if x in q), "")
+    a = find_part(q)
     t = next((x for x in TYPES if x in q), "")
     return a, t
 

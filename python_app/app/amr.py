@@ -40,7 +40,7 @@ _ALIASES: list[tuple[str, re.Pattern]] = [(k, re.compile(p, re.I)) for k, p in (
     ("MRSA", r"메티실린\s*내성\s*황색\s*포도\s*(?:알균|상구균)"),
     ("VRE", _abbr("VRE")),
     ("VRE", r"vancomycin[\s\-]*resistant\s+enterococc(?:us|i)"),
-    ("VRE", r"반코마이신\s*내성\s*(?:장알균|장구균)"),
+    ("VRE", r"반코마이신\s*내성\s*(?:장\s*알균|장\s*구균|장내\s*구균|장내\s*알균)"),
     ("MRPA", _abbr("MRPA", r"MDR[\s\-]?PA")),
     ("MRPA", r"multi[\s\-]*drug[\s\-]*resistant\s+(?:pseudomonas|p\.)\s*aeruginosa"),
     ("MRPA", r"다(?:제|약제)\s*내성\s*녹농균"),
