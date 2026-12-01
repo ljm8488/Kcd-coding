@@ -8,7 +8,7 @@ from html import escape as esc
 
 from nicegui import app, run, ui
 
-from . import dictionary, gemini, kcd_gate, rules, store
+from . import detail_view, dictionary, gemini, kcd_gate, rules, store
 from .main import get_index, layout, require_login, save_ui_pref, user
 from .search import norm
 
@@ -549,7 +549,7 @@ def search_page() -> None:
             ui.navigate.to("/search")
 
         def go_detail(code: str) -> None:
-            ui.navigate.to(f"/detail?code={code}")
+            detail_view.open_detail(code)          # 검색 화면은 그대로 두고 팝업으로
 
         def verdict(code: str) -> tuple[str, str]:
             """(문구, 색) — 성별·연령 검증"""
@@ -1039,135 +1039,17 @@ def search_page() -> None:
 # ═════════════════════ 정밀 분석 ═════════════════════
 @ui.page("/detail")
 def detail_page(code: str = "") -> None:
+    """주소로 직접 들어온 경우의 화면 — 앱 안에서는 팝업(detail_view.open_detail)으로 연다"""
     if not require_login():
         return
     layout("search")
-    idx = get_index()
-    fam = rules.Family(idx)
-    gate = kcd_gate.get_gate(idx)
     asked = (code or "").strip()
-    code = gate.resolve(asked)
-    row = gate.rows.get(code)
-
     with ui.column().classes("w-full max-w-5xl gap-3"):
         with ui.row().classes("items-center gap-2"):
-            ui.button(icon="arrow_back", on_click=lambda: ui.navigate.to("/search")).props("flat round dense")
+            ui.button(icon="arrow_back", on_click=lambda: ui.run_javascript("history.length>1?history.back():location.href='/search'")) \
+                .props("flat round dense").tooltip("이전 화면")
             ui.label("정밀 분석").classes("text-xl font-bold")
         if not asked:
             ui.label("검색 화면에서 코드를 골라 ‘정밀 분석’을 누르세요.").classes("text-muted")
             return
-        if not row:
-            with ui.column().classes("kcm-card w-full gap-1"):
-                ui.label(f"요청한 항목은 {kcd_gate.NOT_IN_DATA}입니다. 코드를 표시하지 않습니다.").style("color:var(--warn);font-weight:700")
-                ui.label(f"기준 데이터: {kcd_gate.source_label()}").classes("text-sm text-muted")
-                ui.button("검색 화면에서 다시 찾기", icon="search", on_click=lambda: ui.navigate.to("/search")).props("no-caps outline")
-            return
-
-        with ui.column().classes("kcm-card w-full gap-1"):
-            ui.label(code).classes("text-3xl font-bold").style("color:var(--accent-hi)")
-            ui.label(row.ko).classes("text-lg font-semibold")
-            if row.en:
-                ui.label(row.en).classes("text-sm text-muted")
-            if row.syn:
-                with ui.expansion(f"KCD 데이터의 동의어 · 포함 용어 {len(row.syn)}개", value=len(row.syn) <= 6).props("dense").classes("w-full text-sm"):
-                    for s_ in row.syn:
-                        ui.label("· " + s_).classes("text-sm text-muted")
-            ui.label(f"출처: {kcd_gate.source_label()}").classes("text-sm").style("color:var(--ok)")
-            kids = fam.children(code)
-            if fam.has_child(code):
-                ui.label("⚠ 하위 세분류가 있습니다. 최말단 코드까지 지정해야 청구할 수 있습니다.").classes("text-sm").style("color:var(--warn)")
-            else:
-                ui.label("✔ 최말단 코드 — 청구 가능").classes("text-sm").style("color:var(--ok)")
-
-            def to_favs() -> None:
-                from .phase3 import add_fav
-                ui.notify("코드집에 담았습니다." if add_fav(code, row.ko) else "이미 코드집에 있습니다.")
-
-            def to_hist() -> None:
-                from .phase3 import add_history
-                add_history(code, code, row.ko, "", "정밀 분석")
-                ui.notify("이력에 기록했습니다.", type="positive")
-            with ui.row().classes("gap-2 pt-2"):
-                ui.button("코드집에 담기", icon="star", on_click=to_favs).props("no-caps outline")
-                ui.button("이력에 기록", icon="history", on_click=to_hist).props("no-caps outline")
-
-        # 사용 규칙
-        with ui.column().classes("kcm-card w-full gap-2"):
-            ui.label("사용 규칙 점검").classes("font-semibold")
-            lim = rules.restriction(code)
-            np_ = rules.no_primary(code)
-            notes = []
-            for pre, need, note in rules.RULE_SEX:
-                if any(code.startswith(p) for p in pre):
-                    notes.append(f"성별 — {note}")
-            for pre, lo, hi, note in rules.RULE_AGE:
-                if any(code.startswith(p) for p in pre):
-                    notes.append(f"연령 — {note}")
-            if np_:
-                notes.append(f"주진단 불가 — {np_}")
-            for a, b, note in rules.RULE_EXCLUSIVE:
-                if any(code.startswith(p) for p in a + b):
-                    notes.append(f"배타 관계 — {note}")
-            if not notes:
-                ui.label("해당하는 사전 점검 규칙이 없습니다 (성별·연령 제한 없음, 주진단 가능).").classes("text-sm text-muted")
-            for n in notes:
-                ui.label("· " + gate.scrub(n)).classes("text-sm")
-            ui.label("출처: 앱에 내장된 사전 점검 규칙 (KCD 데이터가 아니므로 심사 기준 원문으로 확인하세요)").classes("text-muted").style("font-size:11px")
-
-        with ui.row().classes("w-full no-wrap gap-3 items-start"):
-            with ui.column().classes("kcm-card gap-2").style("flex:1 1 0;min-width:0"):
-                ui.label("하위 세분류").classes("font-semibold")
-                ui.label("KCD 데이터에서 이 코드로 시작하는 항목").classes("text-muted").style("font-size:11px")
-                if not kids:
-                    ui.label("하위 코드가 없습니다.").classes("text-sm text-muted")
-                for k in kids[:60]:
-                    with ui.row().classes("items-baseline gap-3 no-wrap cursor-pointer").on("click", lambda _, k=k: ui.navigate.to(f"/detail?code={k}")):
-                        ui.label(k).classes("font-bold").style("min-width:64px;color:var(--accent-hi)")
-                        ui.label(fam.names.get(k, "")).classes("text-sm")
-            with ui.column().classes("kcm-card gap-2").style("flex:1 1 0;min-width:0"):
-                ui.label("같은 계열 코드").classes("font-semibold")
-                ui.label("KCD 데이터에서 앞 3자리가 같은 항목").classes("text-muted").style("font-size:11px")
-                root = code[:3]
-                sib = [k for k in fam.keys if k.startswith(root) and k != code and not fam.has_child(k)][:40]
-                if not sib:
-                    ui.label("같은 계열 코드가 없습니다.").classes("text-sm text-muted")
-                for k in sib:
-                    with ui.row().classes("items-baseline gap-3 no-wrap cursor-pointer").on("click", lambda _, k=k: ui.navigate.to(f"/detail?code={k}")):
-                        ui.label(k).classes("font-bold").style("min-width:64px;color:var(--accent-hi)")
-                        ui.label(fam.names.get(k, "")).classes("text-sm")
-
-        with ui.column().classes("kcm-card w-full gap-1"):
-            ui.label("3권 색인에서의 위치").classes("font-semibold")
-            ui.label("출처: 등록된 3권 색인 데이터 · 코드는 KCD 데이터에 있는 것만").classes("text-muted").style("font-size:11px")
-            paths = tree_paths(code, gate)
-            if not paths:
-                ui.label("3권 색인에서 이 코드를 찾지 못했습니다.").classes("text-sm text-muted")
-            for p in paths:
-                ui.label(p).classes("text-sm")
-
-        with ui.column().classes("kcm-card w-full gap-2"):
-            ui.label("AI 코딩 지침").classes("font-semibold")
-            out = ui.markdown("").classes("text-sm")
-            cited = ui.column().classes("w-full gap-0")
-            status = ui.label("").classes("text-sm text-muted")
-
-            async def ask() -> None:
-                status.set_text("AI가 분석 중입니다…")
-                sysmsg = ("당신은 한국 병원 심사·코딩 전문가입니다. 주어진 KCD 코드에 대해 코딩 시 주의점을 한국어로 간결히 정리합니다. "
-                          "형식: 1) 이 코드가 쓰이는 상황 2) 흔한 오류·삭감 사유 3) 함께/대신 고려할 코드. 각 항목 2~3줄 이내, 불확실하면 확인이 필요하다고 쓰세요.")
-                try:
-                    txt = await run.io_bound(gemini.generate, sysmsg,
-                                             [{"text": f"코드: {code}\n명칭: {row.ko}\n영문: {row.en}"}], None, 1500)
-                    txt = gate.scrub(txt)                 # AI가 쓴 글에서 KCD 데이터에 없는 코드는 지운다
-                    out.set_content(txt)
-                    cited.clear()
-                    with cited:
-                        found = gate.codes_in(txt)
-                        if found:
-                            ui.label(f"글에 나온 코드의 KCD 데이터 상병명 — 출처: {kcd_gate.source_label()}").classes("text-muted").style("font-size:12px;font-weight:600")
-                            for c_ in found:
-                                ui.label(f"{c_}  {gate.name(c_)}").classes("text-sm")
-                    status.set_text("AI가 쓴 설명은 참고용이며 KCD 데이터가 아닙니다 — 상병명은 위의 KCD 데이터 이름으로 확인하세요.")
-                except Exception as ex:  # noqa: BLE001
-                    status.set_text(f"실패 — {ex}")
-            ui.button("AI 지침 보기", icon="auto_awesome", on_click=ask).props("no-caps outline")
+        detail_view.Body(lambda k: ui.navigate.to(f"/detail?code={k}")).render(asked)

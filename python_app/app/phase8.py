@@ -9,7 +9,7 @@ import re
 
 from nicegui import run, ui
 
-from . import kcd_gate, store
+from . import detail_view, kcd_gate, store
 from .main import layout, require_login
 from .search import norm
 
@@ -84,7 +84,8 @@ def kcd_list_page() -> None:
 .kcm-kt tbody tr:hover{background:var(--surface-2)}
 .kcm-kt .no{color:var(--muted);text-align:right;width:62px}.kcm-kt .cd{font-family:ui-monospace,Menlo,monospace;font-weight:700;color:var(--accent-hi);white-space:nowrap;width:96px}
 .kcm-kt .en,.kcm-kt .sy{color:var(--muted)}
-.kcm-kt a{color:var(--accent-hi);text-decoration:none;white-space:nowrap}
+.kcm-kt .kcm-link{color:var(--accent-hi);background:none;border:0;padding:0;font:inherit;cursor:pointer;white-space:nowrap}
+.kcm-kt .kcm-link:hover{text-decoration:underline}
 .kcm-ktwrap{width:100%;overflow:auto;max-height:62vh;border:1px solid var(--color-divider);border-radius:10px;background:var(--surface)}""")
 
     with ui.column().classes("w-full max-w-6xl gap-3"):
@@ -157,7 +158,7 @@ def kcd_list_page() -> None:
                 code = str(r[0])
                 body.append(f'<tr><td class="no">{n:,}</td><td class="cd">{_esc(code)}</td><td>{_esc(_cell(r, 1))}</td><td class="en">{_esc(_cell(r, 2))}</td>'
                             + (f'<td class="sy">{syn_html(r)}</td>' if has_syn else "")
-                            + f'<td><a href="/detail?code={_esc(code)}">정밀 분석</a></td></tr>')
+                            + f'<td><button type="button" class="kcm-link" data-kact="detail" data-code="{_esc(code)}">정밀 분석</button></td></tr>')
             ui.html('<div class="kcm-ktwrap"><table class="kcm-kt"><thead><tr><th style="text-align:right">번호</th><th>코드</th><th>한글명</th><th>영문명</th>'
                     + ("<th>동의어</th>" if has_syn else "") + "<th></th></tr></thead><tbody>" + "".join(body) + "</tbody></table></div>").classes("w-full")
 
@@ -202,6 +203,7 @@ def kcd_list_page() -> None:
             st["page"] = int(e.value)
             draw()
 
+    ui.on("kcm_act", lambda e: detail_view.open_detail(str((e.args or {}).get("code", ""))) if (e.args or {}).get("act") == "detail" else None)
     head()
     q_in.on_value_change(setter("q"))
     field_sel.on_value_change(setter("field"))

@@ -10,7 +10,7 @@ import uuid
 from fastapi.responses import Response
 from nicegui import app, run, ui
 
-from . import export, gemini, kcd_gate, pii, store, terms, work
+from . import detail_view, export, gemini, kcd_gate, pii, store, terms, work
 from .main import get_index, layout, require_login, save_ui_pref, user
 from .search import norm
 
@@ -66,7 +66,7 @@ PRINT_DRAG_JS = """(function(){
       var g=e.target.closest&&e.target.closest('.kcm-rz');
       if(g){ var c=g.closest('.kcm-printdlg'); if(!c) return; anchor(c); var r=c.getBoundingClientRect();
         rz={c:c,k:g.dataset.d,x:e.clientX,y:e.clientY,l:r.left,t:r.top,w:r.width,h:r.height}; e.preventDefault(); return; }
-      var h=e.target.closest&&e.target.closest('.kcm-printhead'); if(!h) return;
+      var h=e.target.closest&&e.target.closest('.kcm-printhead'); if(!h||e.target.closest('button,a')) return;
       var c2=h.closest('.kcm-printdlg'); if(!c2) return; anchor(c2);
       var r2=c2.getBoundingClientRect(); d={c:c2,dx:e.clientX-r2.left,dy:e.clientY-r2.top}; e.preventDefault();
     },true);
@@ -218,7 +218,7 @@ def index_page() -> None:
                     if code:
                         with ui.row().classes("items-center gap-3 no-wrap"):
                             ui.label(code).classes("mono").style("font-weight:700;color:var(--accent-hi)").on(
-                                "click", lambda _, c=code: ui.navigate.to(f"/detail?code={c}")).classes("cursor-pointer").tooltip(
+                                "click", lambda _, c=code: detail_view.open_detail(c)).classes("cursor-pointer").tooltip(
                                 f"KCD 데이터: {code} {gate.name(code)}")
                             ui.label("하위 있음" if kids else "최종").classes("text-muted").style("font-size:11px;width:52px;text-align:right")
                 if isinstance(kids, list) and kids:
@@ -1135,7 +1135,7 @@ window.kcmSnip=function(){
                     sz = "flat round dense size=sm" if dense else "flat round dense"
                     ui.button(icon="star", on_click=lambda _, code=code, nm=nm: save_fav(code, nm)).props(sz).tooltip("코드집에 담기")
                     ui.button(icon="history", on_click=lambda _, code=code, nm=nm, conf=conf: save_hist(code, nm, conf)).props(sz).tooltip("이력에 기록")
-                    ui.button(icon="manage_search", on_click=lambda _, code=code: ui.navigate.to(f"/detail?code={code}")).props(sz).tooltip("정밀 분석")
+                    ui.button(icon="manage_search", on_click=lambda _, code=code: detail_view.open_detail(code)).props(sz).tooltip("정밀 분석")
 
             ex_note = kcd_gate.excluded_note(st.get("ai_last") or {})
             with out:
@@ -1249,22 +1249,7 @@ window.kcmSnip=function(){
                     "@media print{body{margin:0}}</style></head><body>" + "".join(parts) + "</body></html>")
 
         ui.add_css(
-            # 창이 배경과 구분되도록: 강조색 테두리 · 깊은 그림자 · 살짝 밝은(강조색을 섞은) 바탕 · 색 있는 제목줄, 뒤 화면은 더 어둡게
-            ".kcm-printdlg{width:min(1060px,96vw);height:min(84vh,800px);min-width:600px;min-height:440px;max-width:98vw!important;max-height:96vh!important;"
-            "overflow:hidden;display:flex;flex-direction:column;gap:10px;padding:0 18px 16px;border:2px solid var(--color-accent);border-radius:14px;"
-            "background:color-mix(in srgb,var(--surface) 90%,var(--color-accent) 10%)!important;"
-            "box-shadow:0 28px 80px rgba(0,0,0,.7),0 0 0 6px color-mix(in srgb,var(--color-accent) 22%,transparent)!important}"
-            ".q-dialog:has(.kcm-printdlg) .q-dialog__backdrop{background:rgba(4,7,11,.74)!important;backdrop-filter:blur(2px)}"
-            ".kcm-printhead{margin:0 -18px;padding:12px 18px;background:var(--a200);border-bottom:1px solid var(--a300);color:var(--a900)}"
-            ".kcm-rz{position:absolute;z-index:6;touch-action:none}"
-            ".kcm-rz-n{top:0;left:14px;right:14px;height:7px;cursor:ns-resize}.kcm-rz-s{bottom:0;left:14px;right:14px;height:7px;cursor:ns-resize}"
-            ".kcm-rz-e{right:0;top:14px;bottom:14px;width:7px;cursor:ew-resize}.kcm-rz-w{left:0;top:14px;bottom:14px;width:7px;cursor:ew-resize}"
-            ".kcm-rz-ne{top:0;right:0;width:16px;height:16px;cursor:nesw-resize}.kcm-rz-sw{bottom:0;left:0;width:16px;height:16px;cursor:nesw-resize}"
-            ".kcm-rz-nw{top:0;left:0;width:16px;height:16px;cursor:nwse-resize}.kcm-rz-se{bottom:0;right:0;width:16px;height:16px;cursor:nwse-resize}"
-            ".kcm-rz:hover{background:color-mix(in srgb,var(--color-accent) 35%,transparent)}"
-            ".q-dialog__inner--minimized>.kcm-printdlg{max-width:98vw!important}"
             ".kcm-printbody{flex:1 1 0;min-height:0}"
-            ".kcm-printhead{cursor:move;user-select:none;touch-action:none}"
             ".kcm-printprev{flex:1 1 520px;min-width:300px;border:1px solid var(--color-divider);border-radius:8px;background:#fff;align-self:stretch;height:auto}")
 
         def reset_work(silent: bool = False) -> None:
