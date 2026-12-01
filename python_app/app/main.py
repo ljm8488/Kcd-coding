@@ -211,7 +211,8 @@ NAV = [("search", "검색 · 코드 생성", "search", "/search"),
        ("users", "사용자 관리", "group", "/users"),
        ("kcd", "KCD 데이터", "storage", "/kcd"),
        ("dict", "용어 사전", "spellcheck", "/dict"),
-       ("kcdlist", "KCD 데이터 목록 검색", "table_view", "/kcd/list")]
+       ("kcdlist", "KCD 데이터 목록 검색", "table_view", "/kcd/list"),
+       ("er", "응급의료기관 (시험)", "local_hospital", "/er")]
 NAV_ROLES = perms.ROLE_ONLY
 # 메뉴에 마우스를 올렸을 때 보여 주는 기능 안내 (메뉴 이름 아래 한두 줄)
 NAV_DESC = {
@@ -225,6 +226,7 @@ NAV_DESC = {
     "users": "사용자 계정을 등록 · 수정하고 소속과 권한을 관리합니다.",
     "kcd": "KCD 상병마스터(코드 · 한글명 · 영문명)를 올리고 현재 적재 현황을 확인합니다.",
     "kcdlist": "저장된 KCD 데이터를 그대로 목록으로 보고, 코드 · 상병명을 직접 찾아 확인합니다. (검증용)",
+    "er": "지역별 응급실 가용병상을 조회합니다. 참고용 시험판 — 이송 전에는 반드시 전화로 확인하세요.",
     "dict": "검색에서 못 찾은 용어를 확인하고, 동의어 · 약어를 용어 사전에 등록해 검색이 잘 되게 합니다.",
 }
 TITLES = {k: t for k, t, _, _ in NAV}
@@ -232,7 +234,7 @@ TITLES["password"] = "비밀번호 변경"
 NAV_INFO = {k: (icon, href) for k, _, icon, href in NAV}
 # 하위 메뉴 — 상위 메뉴 바로 아래에 들여 보여 준다
 NAV_SUBS = {"search": "cond"}
-NAV_GROUPS = [("조회", ["search", "index", "kcdlist", "nlp"]), ("내 작업", ["history", "favs"]), ("관리", ["dash", "users", "kcd", "dict"])]
+NAV_GROUPS = [("조회", ["search", "index", "kcdlist", "nlp", "er"]), ("내 작업", ["history", "favs"]), ("관리", ["dash", "users", "kcd", "dict"])]
 SCOPE_SHORT = {"sysadmin": "시스템 전체 관리", "orgadmin": "소속 기관 관리", "user": "시스템 사용"}
 
 
@@ -1134,7 +1136,7 @@ def _warm() -> None:
 
 app.on_startup(_warm)
 
-from . import phase2, phase3, phase4, phase5, phase6, phase7, phase8  # noqa: E402,F401  (2단계: 조건·색인·AI / 3단계: 이력·코드집·대시보드 / 4단계: 검색·정밀 분석)
+from . import phase2, phase3, phase4, phase5, phase6, phase7, phase8, phase9  # noqa: E402,F401  (2단계: 조건·색인·AI / 3단계: 이력·코드집·대시보드 / 4단계: 검색·정밀 분석)
 
 
 def run() -> None:

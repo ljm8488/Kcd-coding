@@ -9,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app import export, kcd_gate, kcd_sync, perms, pii, store, terms, work  # noqa: E402
+from app import er, export, kcd_gate, kcd_sync, perms, pii, store, terms, work  # noqa: E402
 from app.phase8 import browse, digit_options, exact_code  # noqa: E402
 from app.search import KcdIndex  # noqa: E402
 
@@ -324,3 +324,109 @@ def test_menu_permissions_guard_pages():
     assert perms.can_open("/detail", menus) and perms.can_open("/password", menus)
     assert not perms.can_open("/detail", {"history"})
     assert perms.first_page(menus) == "/index" and perms.first_page(set()) == ""
+
+
+# ───────── 응급의료기관 조회 (시험판) — 가짜 응답만 쓴다 ─────────
+_ER_OK = """<response><header><resultCode>00</resultCode><resultMsg>NORMAL SERVICE.</resultMsg></header><body><items>
+<item><hpid>T2</hpid><dutyName>시험병원 나</dutyName><dutyTel3>02-000-0002</dutyTel3><hvidate>20261201090000</hvidate><hvec>-2</hvec></item>
+<item><hpid>T1</hpid><dutyName>시험병원 &lt;가&gt;</dutyName><hvidate></hvidate><hvec>5</hvec><hvoc>0</hvoc></item>
+</items><totalCount>2</totalCount></body></response>""".encode("utf-8")
+
+
+class _ErResp:
+    def __init__(self, status, content):
+        self.status_code, self.content = status, content
+
+
+def _er_reset(monkeypatch, reply):
+    calls = []
+
+    def fake_get(url, params=None, timeout=None):
+        calls.append(params)
+        if isinstance(reply[0], Exception):
+            raise reply[0]
+        return reply[0]
+    monkeypatch.setattr(er.httpx, "get", fake_get)
+    monkeypatch.setenv("DATA_GO_KR_KEY", "SECRET-KEY%3D%3D")
+    er._cache.clear(), er._fail.clear(), er._locks.clear()
+    return calls
+
+
+def test_er_parse_keeps_missing_values_unknown():
+    got = er.parse(_ER_OK)
+    first, second = got["items"]
+    assert got["total"] == 2 and first["name"] == "시험병원 <가>" and first["hvec"] == 5 and first["hvoc"] == 0
+    assert first["hvgc"] is None and first["at"] is None and second["hvec"] == -2          # 없는 값은 0이 아니다
+    from app.phase9 import table_html
+    out = table_html(got["items"], er.now_kst())
+    assert "&lt;가&gt;" in out and "<가>" not in out and "정보 없음" in out and "입력 시각 확인 불가" in out
+    for title in ["기관 대표전화", "응급실 일반병상", "수술실", "일반 중환자실", "일반 입원실"]:       # 활용가이드의 항목 이름
+        assert f"<th>{title}</th>" in out
+    assert "응급실 전화" not in out
+
+
+def test_er_cache_and_no_stale_result_after_failure(monkeypatch):
+    reply = [_ErResp(200, _ER_OK)]
+    calls = _er_reset(monkeypatch, reply)
+    er.fetch("서울특별시", "강남구")
+    er.fetch("서울특별시", " 강남구 ")
+    assert len(calls) == 1 and calls[0]["serviceKey"] == "SECRET-KEY==" and calls[0]["STAGE2"] == "강남구"
+    er._cache[("서울특별시", "강남구")] = (time.monotonic() - er.CACHE_SEC - 1, er._cache[("서울특별시", "강남구")][1])
+    reply[0] = _ErResp(500, b"")
+    for _ in range(2):                                    # 실패하면 이전 결과를 주지 않고, 잠깐은 다시 호출하지도 않는다
+        try:
+            er.fetch("서울특별시", "강남구")
+            raise AssertionError("이전 결과를 돌려주면 안 된다")
+        except er.ErError:
+            pass
+    assert len(calls) == 2
+
+
+def test_er_errors_never_expose_key(monkeypatch):
+    bad_xml = b"<OpenAPI_ServiceResponse><cmmMsgHeader><returnAuthMsg>X</returnAuthMsg><returnReasonCode>30</returnReasonCode></cmmMsgHeader></OpenAPI_ServiceResponse>"
+    for reply in [RuntimeError("https://apis.data.go.kr/x?serviceKey=SECRET-KEY"), _ErResp(401, b"SECRET-KEY"),
+                  _ErResp(200, b"Unauthorized SECRET-KEY"), _ErResp(200, bad_xml)]:
+        _er_reset(monkeypatch, [reply])
+        try:
+            er.fetch("서울특별시")
+            raise AssertionError("실패해야 한다")
+        except er.ErError as ex:
+            assert "SECRET" not in str(ex) and ex.__cause__ is None
+    calls = _er_reset(monkeypatch, [_ErResp(200, _ER_OK)])
+    monkeypatch.setenv("DATA_GO_KR_KEY", "")
+    try:
+        er.fetch("서울특별시")
+        raise AssertionError("키가 없으면 호출하지 않는다")
+    except er.ErError:
+        assert not calls
+
+
+def test_er_is_admin_only_trial():
+    assert "er" in perms.allowed("sysadmin", None)
+    assert "er" not in perms.allowed("orgadmin", None) and "er" not in perms.allowed("user", None)
+    assert not perms.can_open("/er", perms.allowed("user", None))
+
+
+def test_er_places_only_valid_coordinates_and_cached(monkeypatch):
+    xml = """<response><header><resultCode>00</resultCode></header><body><items>
+<item><hpid>T1</hpid><dutyAddr>시험주소 &lt;1&gt;</dutyAddr><wgs84Lat>37.5</wgs84Lat><wgs84Lon>127.0</wgs84Lon></item>
+<item><hpid>T2</hpid><wgs84Lat>0</wgs84Lat><wgs84Lon>0</wgs84Lon></item>
+<item><hpid>T3</hpid><wgs84Lat></wgs84Lat><wgs84Lon>127.1</wgs84Lon></item></items></body></response>""".encode("utf-8")
+    calls = _er_reset(monkeypatch, [_ErResp(200, xml)])
+    er._places.clear()
+    got = er.fetch_places("서울특별시", "강남구")
+    er.fetch_places("서울특별시", "강남구")
+    assert list(got) == ["T1"] and got["T1"]["pos"] == (37.5, 127.0)
+    assert len(calls) == 1 and calls[0]["Q0"] == "서울특별시" and calls[0]["Q1"] == "강남구" and "STAGE1" not in calls[0]
+
+
+def test_er_map_colors_popup_and_pin():
+    from app.phase9 import dot_kind, popup_html, table_html
+    now = er.now_kst()
+    x = {"id": "T1", "name": "시험병원 <script>, 가", "tel": "02-000-0000", "at": now, "hvec": 3, "hvoc": 1, "hvicc": None, "hvgc": 2}
+    assert dot_kind(x, now) == "ok" and dot_kind({**x, "hvec": -1}, now) == "zero" and dot_kind({**x, "hvec": None}, now) == "unknown"
+    assert dot_kind({**x, "at": None}, now) == "unknown"
+    assert dot_kind({**x, "at": now - __import__("datetime").timedelta(minutes=er.OLD_MIN)}, now) == "unknown"
+    out = popup_html(x, {"addr": "<b>주소</b>", "pos": (37.5, 127.0)}, now)
+    assert "<script>" not in out and "<b>주소</b>" not in out and "map.kakao.com/link/to/" in out and "기관 대표전화" in out
+    assert 'data-erpin="T1"' in table_html([x], now, {"T1": {}}) and "data-erpin" not in table_html([x], now, {})

@@ -9,16 +9,18 @@ from __future__ import annotations
 # 화면에 보여 주는 순서와 묶음 — (키, 이름)
 GROUPS = [
     ("조회", [("search", "검색 · 코드 생성"), ("cond", "조건 설정 (검색 하위)"), ("index", "3권 색인 검색"),
-              ("kcdlist", "KCD 데이터 목록 검색"), ("nlp", "AI 자동 코딩")]),
+              ("kcdlist", "KCD 데이터 목록 검색"), ("nlp", "AI 자동 코딩"),
+              ("er", "응급의료기관 (시험)")]),
     ("내 작업", [("history", "코딩 이력"), ("favs", "개인 코드집")]),
     ("관리", [("dash", "대시보드"), ("users", "사용자 관리"), ("kcd", "KCD 데이터"), ("dict", "용어 사전")]),
 ]
 ALL = [k for _, items in GROUPS for k, _ in items]
 LABEL = {k: t for _, items in GROUPS for k, t in items}
 # 권한이 있어야 쓸 수 있는 메뉴
-ROLE_ONLY = {"dash": ("sysadmin", "orgadmin"), "users": ("sysadmin", "orgadmin"), "kcd": ("sysadmin",), "dict": ("sysadmin",)}
+ROLE_ONLY = {"dash": ("sysadmin", "orgadmin"), "users": ("sysadmin", "orgadmin"), "kcd": ("sysadmin",), "dict": ("sysadmin",),
+             "er": ("sysadmin",)}                          # 시험판 — 확인이 끝날 때까지 시스템 관리자만
 PATHS = {"/search": "search", "/cond": "cond", "/index": "index", "/kcd/list": "kcdlist", "/nlp": "nlp", "/history": "history",
-         "/favs": "favs", "/dash": "dash", "/users": "users", "/kcd": "kcd", "/dict": "dict", "/detail": "detail"}
+         "/favs": "favs", "/dash": "dash", "/users": "users", "/kcd": "kcd", "/dict": "dict", "/er": "er", "/detail": "detail"}
 HREF = {v: k for k, v in PATHS.items() if v != "detail"}
 _DETAIL_FROM = ("search", "index", "kcdlist", "nlp")          # 정밀 분석은 이 화면들에서 여는 기능
 
