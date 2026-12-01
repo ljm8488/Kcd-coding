@@ -48,6 +48,21 @@ CSS = """
 @media (max-width:760px){.kcm-urow{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.kcm-urow.head{display:none}}
 .kcm-urow.head{font-size:12px;color:var(--muted);padding:9px 8px;background:var(--n100);border-radius:8px 8px 0 0}
 .kcm-sec-h{font-family:var(--font-heading);font-weight:600;font-size:13px;letter-spacing:.08em;text-transform:uppercase}
+.q-dialog__inner--minimized>.q-card.kcm-ue{width:min(1140px,96vw);max-width:96vw;max-height:94vh;display:flex;flex-direction:column;flex-wrap:nowrap;gap:12px}
+.kcm-ue-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:14px;align-items:stretch;width:100%;min-height:0;overflow:auto}
+.kcm-ue-pane{border:1px solid var(--color-divider);border-radius:10px;padding:14px 16px;min-width:0}
+.kcm-ue-two{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;width:100%}
+.kcm-ue-menu{display:grid;grid-template-columns:76px minmax(0,1fr);gap:8px;width:100%;padding:10px 0;border-top:1px solid var(--color-divider);align-items:start}
+.kcm-ue-menu .grp{font-size:14px;font-weight:700;padding-top:4px}
+.kcm-ue-checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));column-gap:8px}
+.kcm-ue-dates{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:8px;align-items:center;width:100%}
+.kcm-ue-dates>*{min-width:0}
+.kcm-ue .q-separator{flex:none}
+.q-btn.kcm-ue-nw{white-space:nowrap;flex:none;min-width:56px}
+@media (max-height:760px) and (min-width:861px){.kcm-ue-pane{padding:10px 14px}.kcm-ue .q-field--dense .q-field__control,.kcm-ue .q-field--dense .q-field__marginal{height:38px;min-height:38px}.kcm-ue-menu{padding:6px 0}}
+@media (max-width:480px){.kcm-ue-dates{grid-template-columns:minmax(0,1fr)}.kcm-ue-dates>.q-field+div{display:none}}
+@media (max-width:860px){.kcm-ue-body{grid-template-columns:minmax(0,1fr);align-content:start}.kcm-ue-pane{overflow:visible}}
+@media (max-width:480px){.kcm-ue-two,.kcm-ue-menu{grid-template-columns:minmax(0,1fr)}}
 """
 
 
@@ -588,98 +603,109 @@ def users_page() -> None:
              "from": a.get("from", ""), "to": a.get("to", ""), "pw": "", "deny": set(a.get("menuDeny") or [])}
         # 기관 관리자는 자신이 쓸 수 있는 메뉴만 켜고 끌 수 있다
         grantable = set(perms.ALL) if is_sys else perms.allowed(me["role"], next((x for x in store.accounts() if x["id"] == me["id"]), None))
-        with ui.dialog() as dlg, ui.card().classes("kcm-card").style("width:min(620px,94vw);max-height:92vh;overflow:auto;flex-wrap:nowrap"):
+        with ui.dialog() as dlg, ui.card().classes("kcm-card kcm-ue"):
             ui.label(f"사용자 편집 — {a['id']}").style("font-family:var(--font-heading);font-weight:600;font-size:20px")
-            with ui.row().classes("w-full gap-2 no-wrap"):
-                ui.input("이름").props("dense outlined").classes("w-1/2").bind_value(f, "name")
-                ui.input("사번").props("dense outlined").classes("w-1/2").bind_value(f, "emp")
-            org_opts = {o["id"]: o["name"] for o in orgs}
-            if f["org"] and f["org"] not in org_opts:
-                org_opts[f["org"]] = (org_map.get(f["org"]) or {}).get("name") or "(지금은 없는 기관)"
-            org_sel = ui.select(org_opts, value=f["org"] or None, label="소속기관").props("dense outlined").classes("w-full")
-            with ui.row().classes("w-full gap-2 no-wrap"):
-                dept_sel = ui.select(_with(org_map.get(f["org"], {}).get("depts"), f["dept"]), value=f["dept"], label="부서").props("dense outlined clearable").classes("w-1/2")
-                title_sel = ui.select(_with(org_map.get(f["org"], {}).get("titles"), f["title"]), value=f["title"], label="직책").props("dense outlined clearable").classes("w-1/2")
+            body = ui.element("div").classes("kcm-ue-body")
+            with body:
+                left = ui.column().classes("kcm-ue-pane gap-2 no-wrap")
+                right = ui.column().classes("kcm-ue-pane gap-2 no-wrap")
+            with left:
+                ui.label("기본 정보").classes("kcm-sec-h")
+                with ui.element("div").classes("kcm-ue-two"):
+                    ui.input("이름").props("dense outlined").classes("w-full").bind_value(f, "name")
+                    ui.input("사번").props("dense outlined").classes("w-full").bind_value(f, "emp")
+                org_opts = {o["id"]: o["name"] for o in orgs}
+                if f["org"] and f["org"] not in org_opts:
+                    org_opts[f["org"]] = (org_map.get(f["org"]) or {}).get("name") or "(지금은 없는 기관)"
+                org_sel = ui.select(org_opts, value=f["org"] or None, label="소속기관").props("dense outlined").classes("w-full")
+                with ui.element("div").classes("kcm-ue-two"):
+                    dept_sel = ui.select(_with(org_map.get(f["org"], {}).get("depts"), f["dept"]), value=f["dept"], label="부서").props("dense outlined clearable").classes("w-full")
+                    title_sel = ui.select(_with(org_map.get(f["org"], {}).get("titles"), f["title"]), value=f["title"], label="직책").props("dense outlined clearable").classes("w-full")
 
-            def org_changed(e) -> None:
-                f["org"] = e.value
-                dept_sel.set_options(org_map.get(e.value, {}).get("depts") or [], value=None)
-                title_sel.set_options(org_map.get(e.value, {}).get("titles") or [], value=None)
-            org_sel.on_value_change(org_changed)
-            dept_sel.on_value_change(lambda e: f.update(dept=e.value))
-            title_sel.on_value_change(lambda e: f.update(title=e.value))
-            roles = {"user": "사용자", "orgadmin": "기관 관리자"} | ({"sysadmin": "시스템 관리자 (admin)"} if is_sys else {})
-            role_sel = ui.select(roles, value=f["role"], label="권한").props("dense outlined").classes("w-full").bind_value(f, "role")
-            ui.separator()
-            ui.label("메뉴 접근 권한").classes("kcm-sec-h")
-            menu_box = ui.column().classes("w-full gap-2")
+                def org_changed(e) -> None:
+                    f["org"] = e.value
+                    dept_sel.set_options(org_map.get(e.value, {}).get("depts") or [], value=None)
+                    title_sel.set_options(org_map.get(e.value, {}).get("titles") or [], value=None)
+                org_sel.on_value_change(org_changed)
+                dept_sel.on_value_change(lambda e: f.update(dept=e.value))
+                title_sel.on_value_change(lambda e: f.update(title=e.value))
+                roles = {"user": "사용자", "orgadmin": "기관 관리자"} | ({"sysadmin": "시스템 관리자 (admin)"} if is_sys else {})
+                role_sel = ui.select(roles, value=f["role"], label="권한").props("dense outlined").classes("w-full").bind_value(f, "role")
+                ui.separator()
+                ui.label("사용 기간").classes("kcm-sec-h")
+                ui.checkbox("기간 제한 없음").props("dense").bind_value(f, "nolimit")
+                with ui.element("div").classes("kcm-ue-dates"):
+                    ui.input().props("dense outlined type=date aria-label=시작일") \
+                        .bind_value(f, "from").bind_enabled_from(f, "nolimit", backward=lambda v: not v)
+                    ui.label("~")
+                    ui.input().props("dense outlined type=date aria-label=종료일") \
+                        .bind_value(f, "to").bind_enabled_from(f, "nolimit", backward=lambda v: not v)
+                ui.separator()
+                ui.label("비밀번호").classes("kcm-sec-h")
+                ui.label("지정됨" if a.get("pwHash") else "미지정 — 아래에서 숫자 4자리를 지정하세요.").classes("text-muted").style("font-size:12px")
+                with ui.row().classes("w-full items-center gap-2 no-wrap"):
+                    pw_in = ui.input(placeholder="숫자 4자리").props("dense outlined maxlength=4").classes("grow").bind_value(f, "pw")
 
-            def draw_menus() -> None:
-                menu_box.clear()
-                with menu_box:
-                    if f["role"] == "sysadmin":
-                        ui.label("시스템 관리자는 항상 모든 메뉴를 사용합니다.").classes("text-muted").style("font-size:13px")
-                        return
-                    if a["id"] == me["id"]:
-                        ui.label("본인의 메뉴 권한은 바꿀 수 없습니다.").classes("text-muted").style("font-size:13px")
-                        return
-                    usable = perms.role_menus(f["role"])
-                    ui.label("체크를 끈 메뉴는 보이지 않고, 주소로 들어와도 열리지 않습니다. ‘저장’을 눌러야 반영됩니다.") \
-                        .classes("text-muted").style("font-size:12.5px;line-height:1.5")
+                    def set_pw() -> None:
+                        p = (f["pw"] or "").strip()
+                        if not re.fullmatch(r"\d{4}", p):
+                            ui.notify("비밀번호는 숫자 4자리입니다.", type="negative")
+                            return
+                        _write_pw(a["id"], p, temp=False)
+                        ui.notify("비밀번호를 지정했습니다.", type="positive")
+                        pw_in.set_value("")
 
-                    def toggle(key: str, on: bool) -> None:
-                        f["deny"].discard(key) if on else f["deny"].add(key)
-                        if key == "search":
+                    def reset_pw() -> None:
+                        p = f"{random.randint(0, 9999):04d}"
+                        _write_pw(a["id"], p, temp=True)
+                        ui.notify(f"임시 비밀번호: {p} (첫 로그인 후 변경하게 됩니다)", type="positive", timeout=20000, close_button=True)
+                    ui.button("지정", on_click=set_pw).props("no-caps outline dense").classes("kcm-ue-nw")
+                    ui.button("초기화", on_click=reset_pw).props("no-caps outline dense").classes("kcm-ue-nw")
+
+            with right:
+                ui.label("메뉴 접근 권한").classes("kcm-sec-h")
+                menu_box = ui.column().classes("w-full gap-2 no-wrap")
+
+                def draw_menus() -> None:
+                    menu_box.clear()
+                    with menu_box:
+                        if f["role"] == "sysadmin":
+                            ui.label("시스템 관리자는 항상 모든 메뉴를 사용합니다.").classes("text-muted").style("font-size:13px")
+                            return
+                        if a["id"] == me["id"]:
+                            ui.label("본인의 메뉴 권한은 바꿀 수 없습니다.").classes("text-muted").style("font-size:13px")
+                            return
+                        usable = perms.role_menus(f["role"])
+                        ui.label("체크를 끈 메뉴는 보이지 않고, 주소로 들어와도 열리지 않습니다. ‘저장’을 눌러야 반영됩니다.") \
+                            .classes("text-muted").style("font-size:12.5px;line-height:1.5")
+
+                        def toggle(key: str, on: bool) -> None:
+                            f["deny"].discard(key) if on else f["deny"].add(key)
+                            if key == "search":
+                                draw_menus()
+
+                        def set_all(on: bool) -> None:
+                            keys = {k for k in usable if k in grantable}
+                            f["deny"] = (f["deny"] - keys) if on else (f["deny"] | keys)
                             draw_menus()
-
-                    def set_all(on: bool) -> None:
-                        keys = {k for k in usable if k in grantable}
-                        f["deny"] = (f["deny"] - keys) if on else (f["deny"] | keys)
-                        draw_menus()
-                    with ui.row().classes("gap-2"):
-                        ui.button("모두 허용", on_click=lambda: set_all(True)).props("outline dense no-caps size=sm")
-                        ui.button("모두 해제", on_click=lambda: set_all(False)).props("outline dense no-caps size=sm")
-                    for group, items in perms.GROUPS:
-                        shown = [(k, t) for k, t in items if k in usable]
-                        if not shown:
-                            continue
-                        with ui.column().classes("w-full gap-0"):
-                            ui.label(group).style("font-size:13px;font-weight:700")
-                            with ui.element("div").style("display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));width:100%"):
-                                for k, t in shown:
-                                    blocked = k == "cond" and "search" in f["deny"]
-                                    box = ui.checkbox(t, value=k not in f["deny"] and not blocked,
-                                                      on_change=lambda e, k=k: toggle(k, bool(e.value))).props("dense").style("padding:4px 0;font-size:14px")
-                                    if k not in grantable or blocked:
-                                        box.disable()
-            role_sel.on_value_change(lambda _: draw_menus())
-            draw_menus()
-            with ui.row().classes("w-full items-center gap-2 no-wrap"):
-                ui.checkbox("기간 제한 없음").bind_value(f, "nolimit")
-                ui.input().props("dense outlined type=date").classes("grow").bind_value(f, "from")
-                ui.label("~")
-                ui.input().props("dense outlined type=date").classes("grow").bind_value(f, "to")
-            ui.separator()
-            ui.label("비밀번호").classes("kcm-sec-h")
-            ui.label("지정됨" if a.get("pwHash") else "미지정 — 아래에서 숫자 4자리를 지정하세요.").classes("text-muted").style("font-size:12px")
-            with ui.row().classes("w-full items-center gap-2 no-wrap"):
-                pw_in = ui.input(placeholder="숫자 4자리").props("dense outlined maxlength=4").classes("grow").bind_value(f, "pw")
-
-                def set_pw() -> None:
-                    p = (f["pw"] or "").strip()
-                    if not re.fullmatch(r"\d{4}", p):
-                        ui.notify("비밀번호는 숫자 4자리입니다.", type="negative")
-                        return
-                    _write_pw(a["id"], p, temp=False)
-                    ui.notify("비밀번호를 지정했습니다.", type="positive")
-                    pw_in.set_value("")
-
-                def reset_pw() -> None:
-                    p = f"{random.randint(0, 9999):04d}"
-                    _write_pw(a["id"], p, temp=True)
-                    ui.notify(f"임시 비밀번호: {p} (첫 로그인 후 변경하게 됩니다)", type="positive", timeout=20000, close_button=True)
-                ui.button("지정", on_click=set_pw).props("no-caps outline dense")
-                ui.button("초기화", on_click=reset_pw).props("no-caps outline dense")
+                        with ui.row().classes("gap-2"):
+                            ui.button("모두 허용", on_click=lambda: set_all(True)).props("outline dense no-caps size=sm")
+                            ui.button("모두 해제", on_click=lambda: set_all(False)).props("outline dense no-caps size=sm")
+                        for group, items in perms.GROUPS:
+                            shown = [(k, t) for k, t in items if k in usable]
+                            if not shown:
+                                continue
+                            with ui.element("div").classes("kcm-ue-menu"):
+                                ui.label(group).classes("grp")
+                                with ui.element("div").classes("kcm-ue-checks"):
+                                    for k, t in shown:
+                                        blocked = k == "cond" and "search" in f["deny"]
+                                        box = ui.checkbox(t, value=k not in f["deny"] and not blocked,
+                                                          on_change=lambda e, k=k: toggle(k, bool(e.value))).props("dense").style("padding:5px 0;font-size:14px")
+                                        if k not in grantable or blocked:
+                                            box.disable()
+                role_sel.on_value_change(lambda _: draw_menus())
+                draw_menus()
 
             def save() -> None:
                 if not (f["name"] or "").strip():
