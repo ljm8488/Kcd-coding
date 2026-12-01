@@ -28,7 +28,7 @@ _CSS = """.kcm-er-warn{border:2px solid var(--bad);border-radius:10px;padding:12
 .kcm-er a{color:var(--accent-hi);font-weight:700;white-space:nowrap}
 .kcm-erwrap{width:100%;overflow-x:auto;border:1px solid var(--color-divider);border-radius:10px;background:var(--surface)}
 .kcm-erwrap.stale tbody{opacity:.4}
-.kcm-ermap{width:100%;height:460px;border:1px solid var(--color-divider);border-radius:10px;overflow:hidden;position:relative;z-index:0}
+.kcm-ermap{width:100%;height:min(440px,58vh);border:1px solid var(--color-divider);border-radius:10px;overflow:hidden;position:relative;z-index:0}
 .kcm-ermap.stale .leaflet-overlay-pane,.kcm-ermap.stale .leaflet-popup-pane{opacity:.35}
 /* 화면 확대 비율이 100%가 아닐 때 지도 조각 사이에 생기는 줄 방지 — 색 겹침을 끄고(흰 줄), 조각을 1px 키워 서로 겹친다(옅은 줄. 0.5px는 125%에서 남았다) */
 .kcm-ermap img.leaflet-tile{mix-blend-mode:normal!important;width:257px!important;height:257px!important}
@@ -42,7 +42,7 @@ _CSS = """.kcm-er-warn{border:2px solid var(--bad);border-radius:10px;padding:12
 .kcm-er-split>.kcm-er-mappane{order:-1;min-width:0}
 .kcm-er-bigonly{display:none!important}
 .kcm-er-mapbox{position:relative;width:100%;display:flex;flex-direction:column}
-.kcm-er-mapbox>.q-btn.kcm-er-bigbtn{position:absolute;bottom:28px;left:10px;z-index:1000;box-shadow:0 2px 10px rgba(0,0,0,.45)}
+.kcm-er-mapbox>.q-btn.kcm-er-bigbtn{position:absolute;top:10px;right:10px;z-index:1000;box-shadow:0 2px 10px rgba(0,0,0,.45)}
 .kcm-er-bar{display:none}
 .kcm-er-mappane.big{position:fixed!important;inset:0;z-index:7000;background:var(--surface);padding:10px 14px;box-sizing:border-box;display:flex;flex-direction:column;flex-wrap:nowrap}
 .kcm-er-mappane.big .kcm-er-bigonly.on{display:block!important}
@@ -50,15 +50,51 @@ _CSS = """.kcm-er-warn{border:2px solid var(--bad);border-radius:10px;padding:12
 .kcm-er-mappane.big .kcm-ermap{flex:1 1 0;height:auto!important;min-height:0}
 /* 넓은 화면: 목록은 왼쪽, 지도는 오른쪽 — 목록은 안에서 스크롤하고, 병원마다 카드로 보여 준다 */
 @media (min-width:1100px){
- .kcm-er-split:not(.nomap){display:grid;grid-template-columns:minmax(320px,var(--kcm-er-left,42%)) 14px minmax(360px,1fr);column-gap:2px;align-items:stretch;height:max(560px,calc(100vh - 130px))}
+ .kcm-er-split:not(.nomap){display:grid;grid-template-columns:minmax(320px,var(--kcm-er-left,42%)) 14px minmax(360px,1fr);column-gap:2px;align-items:stretch;height:var(--kcm-er-h,520px)}
  .kcm-er-split:not(.nomap)>.kcm-er-bar{display:flex;grid-column:2;grid-row:1;align-items:center;justify-content:center;cursor:col-resize;touch-action:none;user-select:none;border-radius:7px}
  .kcm-er-split:not(.nomap)>.kcm-er-bar::before{content:"";width:5px;height:64px;border-radius:3px;background:color-mix(in srgb,var(--muted) 55%,transparent)}
  .kcm-er-split:not(.nomap)>.kcm-er-bar:hover::before,.kcm-er-split:not(.nomap)>.kcm-er-bar:focus-visible::before,.kcm-er-split>.kcm-er-bar.drag::before{background:var(--color-accent);height:110px}
  .kcm-er-split:not(.nomap)>.kcm-er-mappane{order:0;grid-column:3;grid-row:1;height:100%;min-height:0;flex-wrap:nowrap}
  .kcm-er-split:not(.nomap)>.kcm-erwrap{grid-column:1;grid-row:1;height:100%;min-height:0;overflow-y:auto;overflow-x:hidden;box-sizing:border-box;container-type:inline-size}
- .kcm-er-split:not(.nomap) .kcm-er-mapbox{flex:1 1 0;min-height:300px}
+ .kcm-er-split:not(.nomap) .kcm-er-mapbox{flex:1 1 0;min-height:200px}
  .kcm-er-split:not(.nomap) .kcm-ermap{flex:1 1 0;height:auto!important;min-height:0}
 }"""
+
+
+_CSS += """
+.kcm-er-foot{width:100%}
+@media (min-width:1100px) and (min-height:540px){
+ .kcm-er-top{position:sticky;top:var(--kcm-er-stick,92px);z-index:20;background:var(--color-bg);padding:6px 0 4px;margin-top:-6px}
+}
+@media (min-width:1100px){
+ .kcm-er-top{gap:6px!important}
+ .kcm-er-top .kcm-h1{font-size:24px;line-height:1.25;margin:0}
+ .kcm-er-top .kcm-er-warn{padding:5px 12px;line-height:1.45;font-size:13px}
+ .kcm-er-top .kcm-er-warn b{font-size:14px}
+ .kcm-er-top .kcm-card{padding:8px 14px}
+}
+@media (min-width:1100px) and (max-height:780px){
+ .kcm-er-top .kcm-h1{display:none}
+ .kcm-er-split:not(.nomap) .kcm-er-mappane{gap:2px!important}
+}"""
+# 목록 · 지도 칸의 높이 = 화면에서 위쪽을 뺀 나머지 (300 ~ 620px). 앱의 ‘화면 크기’(CSS zoom)도 반영한다.
+_FIT_JS = """<script>if(!window.__kcmErFit){window.__kcmErFit=1;(function(){
+var root=document.documentElement,last=0,timer=0;
+function fit(){var top=document.querySelector('.kcm-er-top');if(!top)return;
+ var Z=top.currentCSSZoom||parseFloat(getComputedStyle(document.body).zoom)||1,head=document.querySelector('.kcm-header');
+ if(head)root.style.setProperty('--kcm-er-stick',Math.floor(head.getBoundingClientRect().height/Z)+'px');
+ var split=document.querySelector('.kcm-er-split');if(!split||split.classList.contains('nomap')||innerWidth<1100)return;
+ var r=split.getBoundingClientRect(),foot=document.querySelector('.kcm-er-foot'),below=0;
+ if(foot){var pad=0;for(var p=foot.parentElement;p&&p!==document.documentElement;p=p.parentElement){var c=getComputedStyle(p);
+   pad+=(parseFloat(c.paddingBottom)||0)+(parseFloat(c.marginBottom)||0);}
+  below=foot.getBoundingClientRect().bottom-r.bottom+pad*Z;}
+ var h=Math.floor(Math.min(Math.max((innerHeight-(r.top+scrollY)-below)/Z-2,300),620));
+ if(h!==last){last=h;root.style.setProperty('--kcm-er-h',h+'px');setTimeout(function(){window.dispatchEvent(new Event('resize'));},40);}}
+function soon(){clearTimeout(timer);timer=setTimeout(fit,90);}
+window.addEventListener('resize',soon);
+function start(){new MutationObserver(soon).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['class','style']});soon();}
+document.body?start():document.addEventListener('DOMContentLoaded',start);
+})();}</script>"""
 
 
 def _card_css(p: str) -> str:
@@ -215,27 +251,29 @@ def er_page() -> None:
     ui.add_css(_CSS)
     ui.add_head_html(_PIN_JS)
     ui.add_head_html(_BAR_JS)
+    ui.add_head_html(_FIT_JS)
     st = {"got": None, "busy": False, "seq": 0, "map": None, "pins": {}, "bigbtn": None, "bigstale": None, "sido": None}
 
     with ui.column().classes("w-full gap-3").style("max-width:1600px"):
-        ui.label("응급의료기관 조회 (시험판)").classes("kcm-h1")
-        ui.html('<div class="kcm-er-warn"><b>이송 · 전원 전에는 반드시 해당 응급실에 전화로 확인하세요.</b><br>'
-                '화면의 번호는 <b>기관 대표전화</b>입니다. 전화해서 응급실 연결을 요청하세요. '
-                '참고용 시험 화면이며 실제 병상 상황과 다를 수 있습니다. '
-                '위급한 상황은 <b>119</b>에 연락하세요.</div>').classes("w-full")
-        with ui.column().classes("kcm-card w-full gap-2"):
-            with ui.row().classes("w-full items-center gap-2"):
-                sidobox.create()
-                gugun = ui.input("시 · 군 · 구 (선택)", placeholder="예: 강남구").props("outlined dense maxlength=20").style("min-width:220px")
-                btn = ui.button("조회", icon="search", on_click=lambda: search()).props("no-caps unelevated color=primary")
-            if not er.api_key():
-                ui.label("인증키가 설정되지 않아 조회할 수 없습니다. 서버 환경변수 DATA_GO_KR_KEY를 설정하세요.") \
-                    .style("color:var(--bad);font-size:13px")
-                btn.disable()
-            note = ui.label("").classes("text-muted").style("font-size:12px")
-        msg = ui.label("시 · 도를 선택하고 ‘조회’를 누르세요.").classes("text-muted")
-        stale = ui.label("").style("color:var(--bad);font-weight:700;font-size:15px")
-        stale.set_visibility(False)
+        with ui.column().classes("kcm-er-top w-full gap-3"):
+            ui.label("응급의료기관 조회 (시험판)").classes("kcm-h1")
+            ui.html('<div class="kcm-er-warn"><b>이송 · 전원 전에는 반드시 해당 응급실에 전화로 확인하세요.</b><br>'
+                    '화면의 번호는 <b>기관 대표전화</b>입니다. 전화해서 응급실 연결을 요청하세요. '
+                    '참고용 시험 화면이며 실제 병상 상황과 다를 수 있습니다. '
+                    '위급한 상황은 <b>119</b>에 연락하세요.</div>').classes("w-full")
+            with ui.column().classes("kcm-card w-full gap-2"):
+                with ui.row().classes("w-full items-center gap-2"):
+                    sidobox.create()
+                    gugun = ui.input("시 · 군 · 구 (선택)", placeholder="예: 강남구").props("outlined dense maxlength=20").style("min-width:220px")
+                    btn = ui.button("조회", icon="search", on_click=lambda: search()).props("no-caps unelevated color=primary")
+                    note = ui.label("").classes("text-muted").style("font-size:12px;flex:1 1 300px;line-height:1.45")
+                if not er.api_key():
+                    ui.label("인증키가 설정되지 않아 조회할 수 없습니다. 서버 환경변수 DATA_GO_KR_KEY를 설정하세요.") \
+                        .style("color:var(--bad);font-size:13px")
+                    btn.disable()
+            msg = ui.label("시 · 도를 선택하고 ‘조회’를 누르세요.").classes("text-muted")
+            stale = ui.label("").style("color:var(--bad);font-weight:700;font-size:15px")
+            stale.set_visibility(False)
         split = ui.element("div").classes("kcm-er-split nomap")          # 결과가 없을 때는 좌우 배치 · 조절 막대를 쓰지 않는다
         with split:
             wrap = ui.element("div").classes("kcm-erwrap")
@@ -244,9 +282,10 @@ def er_page() -> None:
                                                           'aria-label="목록과 지도의 폭 조절" title="좌우로 끌어 폭 조절 · 두 번 눌러 처음 폭"')
             maparea = ui.column().classes("kcm-er-mappane w-full gap-1")
             maparea.set_visibility(False)
-        ui.label("0 이하의 값은 빨간색으로 표시합니다. 음수의 뜻은 활용가이드에 설명이 없으니 전화로 확인하세요.") \
-            .classes("text-muted").style("font-size:12px")
-        ui.label(f"출처: {er.SOURCE} · 항목 이름 기준: {er.GUIDE}").classes("text-muted").style("font-size:12px")
+        with ui.element("div").classes("kcm-er-foot"):
+            ui.label("0 이하의 값은 빨간색으로 표시합니다. 음수의 뜻은 활용가이드에 설명이 없으니 전화로 확인하세요.") \
+                .classes("text-muted").style("font-size:12px")
+            ui.label(f"출처: {er.SOURCE} · 항목 이름 기준: {er.GUIDE}").classes("text-muted").style("font-size:12px")
 
     def show_count() -> None:
         note.set_text(f"조회 결과는 저장하지 않습니다. 같은 지역은 {er.CACHE_SEC}초 동안 받아 둔 결과를 보여 줍니다. "
@@ -333,7 +372,7 @@ def er_page() -> None:
             ui.html('<div style="font-size:12.5px;line-height:1.8">점 색은 <b>응급실 일반병상</b> 값입니다.'
                     + "".join(f'<span class="kcm-er-dot" style="background:{DOT[k]}"></span>{t}' for k, t in [
                         ("ok", "1 이상"), ("zero", "0 이하"), ("unknown", f"정보 없음 · 입력한 지 {er.OLD_MIN}분 이상")])
-                    + "<br>점 색만 보고 이송을 판단하지 마세요."
+                    + " &nbsp; <b>점 색만 보고 이송을 판단하지 마세요.</b>"
                     + (f" 위치 정보가 없는 {len(items) - len(located)}곳은 지도에 없고 목록에만 있습니다." if len(located) < len(items) else "")
                     + "</div>")
             points = [places[x["id"]]["pos"] for x in located]
@@ -366,7 +405,7 @@ def er_page() -> None:
             return
         st.update(map=m, pins=pins)
         for layer, _, content in pins.values():
-            layer.run_method("bindPopup", content, {"maxWidth": 260, "autoPanPaddingTopLeft": [54, 12], "autoPanPaddingBottomRight": [12, 24]})
+            layer.run_method("bindPopup", content, {"maxWidth": 260, "autoPanPaddingTopLeft": [54, 64], "autoPanPaddingBottomRight": [12, 24]})
         fit(core)
         check_age()
 
@@ -381,6 +420,7 @@ def er_page() -> None:
         layer, pos, _ = hit
         m.run_map_method("invalidateSize")          # 폭을 바꾼 뒤에도 지금 크기를 기준으로 가운데에 오게
         m.run_map_method("setView", list(pos), 16, {"animate": False})
+        layer.run_method("closePopup")              # 열려 있던 말풍선도 지금 지도 크기에 맞춰 자리를 다시 잡게
         layer.run_method("openPopup")
         ui.run_javascript(f"document.getElementById('{m.html_id}')?.scrollIntoView({{behavior:'smooth',block:'nearest'}})")
     ui.on("kcm_er_pin", show_pin)
