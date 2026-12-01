@@ -696,7 +696,7 @@ def users_page() -> None:
                         with ui.row().classes("gap-2"):
                             ui.button("모두 허용", on_click=lambda: set_all(True)).props("outline dense no-caps size=sm")
                             ui.button("모두 해제", on_click=lambda: set_all(False)).props("outline dense no-caps size=sm")
-                        # 따로 허용하는 메뉴(용어 사전)는 시스템 관리자에게만 보인다 — ‘모두 허용 · 해제’에는 들어가지 않는다
+                        # 따로 허용하는 메뉴(응급의료기관 · 용어 사전)는 시스템 관리자에게만 보인다 — ‘모두 허용 · 해제’에는 들어가지 않는다
                         extra = [k for k in perms.GRANTABLE if k not in usable] if is_sys else []
 
                         def give(key: str, on: bool) -> None:
@@ -720,7 +720,8 @@ def users_page() -> None:
                                         if k not in grantable or blocked:
                                             box.disable()
                         if extra:
-                            ui.label("‘따로 허용’ 항목은 기본이 꺼짐이며 시스템 관리자만 바꿀 수 있습니다. 용어 사전에서 고친 내용은 모든 기관의 검색과 AI 자동 코딩에 적용됩니다.") \
+                            ui.label("‘따로 허용’ 항목은 기본이 꺼짐이며 시스템 관리자만 바꿀 수 있습니다. 응급의료기관은 시험판이고 공공데이터 조회 한도를 함께 씁니다. "
+                                     "용어 사전에서 고친 내용은 모든 기관의 검색과 AI 자동 코딩에 적용됩니다.") \
                                 .style("font-size:12.5px;line-height:1.5;color:var(--warn);font-weight:600")
                 role_sel.on_value_change(lambda _: draw_menus())
                 draw_menus()

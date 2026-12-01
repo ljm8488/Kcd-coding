@@ -401,10 +401,13 @@ def test_er_errors_never_expose_key(monkeypatch):
         assert not calls
 
 
-def test_er_is_admin_only_trial():
+def test_er_trial_is_off_until_granted_separately():
     assert "er" in perms.allowed("sysadmin", None)
     assert "er" not in perms.allowed("orgadmin", None) and "er" not in perms.allowed("user", None)
     assert not perms.can_open("/er", perms.allowed("user", None))
+    for role in ("user", "orgadmin"):
+        got = perms.allowed(role, {"menuGrant": ["er"]})
+        assert "er" in got and "dict" not in got and perms.can_open("/er", got)
 
 
 def test_er_places_only_valid_coordinates_and_cached(monkeypatch):

@@ -1,7 +1,7 @@
 """사용자별 메뉴 접근 권한.
 
 · 권한(사용자 · 기관 관리자 · 시스템 관리자)으로 쓸 수 있는 메뉴가 먼저 정해지고, 사용자별 설정은 그 안에서 **제한만** 한다.
-· 예외: GRANTABLE 메뉴(용어 사전)는 **시스템 관리자가** 계정마다 따로 허용할 수 있다 (menuGrant, 기본은 꺼짐).
+· 예외: GRANTABLE 메뉴(응급의료기관 · 용어 사전)는 **시스템 관리자가** 계정마다 따로 허용할 수 있다 (menuGrant, 기본은 꺼짐).
 · 계정에는 막은 메뉴만 저장한다 (menuDeny). 설정이 없으면 권한의 모든 메뉴 — 새로 생긴 메뉴도 자동으로 쓸 수 있다.
 · 시스템 관리자는 항상 모든 메뉴를 쓴다 (스스로 잠기지 않게).
 """
@@ -19,9 +19,10 @@ ALL = [k for _, items in GROUPS for k, _ in items]
 LABEL = {k: t for _, items in GROUPS for k, t in items}
 # 권한이 있어야 쓸 수 있는 메뉴
 ROLE_ONLY = {"dash": ("sysadmin", "orgadmin"), "users": ("sysadmin", "orgadmin"), "kcd": ("sysadmin",), "dict": ("sysadmin",),
-             "er": ("sysadmin",)}                          # 시험판 — 확인이 끝날 때까지 시스템 관리자만
-# 권한 밖이어도 시스템 관리자가 따로 허용할 수 있는 메뉴 — 모든 기관이 함께 쓰는 자료를 고치므로 기본은 꺼짐
-GRANTABLE = ("dict",)
+             "er": ("sysadmin",)}                          # 시험판 — 기본은 시스템 관리자만
+# 권한 밖이어도 시스템 관리자가 계정마다 따로 허용할 수 있는 메뉴 (기본은 꺼짐)
+#  · er: 시험판 화면이고 공공데이터 인증키의 조회 한도를 함께 쓴다   · dict: 모든 기관이 함께 쓰는 사전을 고친다
+GRANTABLE = ("er", "dict")
 PATHS = {"/search": "search", "/cond": "cond", "/index": "index", "/kcd/list": "kcdlist", "/nlp": "nlp", "/history": "history",
          "/favs": "favs", "/dash": "dash", "/users": "users", "/kcd": "kcd", "/dict": "dict", "/er": "er", "/detail": "detail"}
 HREF = {v: k for k, v in PATHS.items() if v != "detail"}

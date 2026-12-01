@@ -14,7 +14,7 @@ from urllib.parse import quote
 from nicegui import run, ui
 
 from . import er, sidobox
-from .main import layout, require_login
+from .main import layout, my_menus, require_login, user
 
 _CSS = """.kcm-er-warn{border:2px solid var(--bad);border-radius:10px;padding:12px 16px;width:100%;box-sizing:border-box;line-height:1.6}
 .kcm-er-warn b{color:var(--bad);font-size:16px}
@@ -245,7 +245,7 @@ def table_html(items: list, now, places: dict | None = None) -> str:
 
 @ui.page("/er")
 def er_page() -> None:
-    if not require_login(("sysadmin",)):
+    if not require_login():          # 시스템 관리자, 또는 시스템 관리자가 ‘응급의료기관’을 따로 허용한 계정 (perms.can_open)
         return
     layout("er")
     ui.add_css(_CSS)
@@ -317,6 +317,10 @@ def er_page() -> None:
 
     async def search() -> None:
         if st["busy"]:
+            return
+        u = user()
+        if not u or "er" not in my_menus(u):        # 화면을 열어 둔 사이에 권한이 꺼졌으면 조회하지 않는다
+            clear("응급의료기관 조회 권한이 없습니다. 시스템 관리자에게 문의하세요.", True)
             return
         st["busy"] = True
         btn.disable()

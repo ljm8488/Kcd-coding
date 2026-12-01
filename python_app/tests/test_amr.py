@@ -134,6 +134,6 @@ def test_dictionary_menu_is_off_until_granted_separately():
         got = perms.allowed(role, {"menuGrant": ["dict"]})
         assert "dict" in got and perms.can_open("/dict", got)
     # 따로 허용으로 열리는 것은 정해진 메뉴뿐
-    got = perms.allowed("user", {"menuGrant": ["kcd", "users", "er", "dash"]})
-    assert not got & {"kcd", "users", "er", "dash"}
+    got = perms.allowed("user", {"menuGrant": ["kcd", "users", "dash"]})
+    assert not got & {"kcd", "users", "dash"}
     assert perms.allowed("sysadmin", {"menuGrant": []}) == set(perms.ALL)
