@@ -443,3 +443,20 @@ def test_er_map_focuses_cluster_only_when_far_points_shrink_it():
     assert core_points(spread) == spread                                  # 넓게 퍼진 지역도 전체
     assert core_points([city[0], island]) == [city[0], island]
     assert bounds([island, city[0]]) == [[37.45, 124.714], [37.958, 126.65]]
+
+
+def test_ai_guide_cache_expires_and_is_bounded(monkeypatch):
+    from app import detail_view as dv
+    dv._ai_cache.clear()
+    dv.ai_cache_put(("A00.9", "ko", "en"), {"text": "지침", "at": "12-01 10:00"})
+    assert dv.ai_cache_get(("A00.9", "ko", "en"))["text"] == "지침"
+    assert dv.ai_cache_get(("A00.9", "바뀐 이름", "en")) is None               # KCD 데이터의 이름이 바뀌면 새로 만든다
+    now = time.monotonic()
+    monkeypatch.setattr(dv.time, "monotonic", lambda: now + dv.AI_TTL + 5)
+    assert dv.ai_cache_get(("A00.9", "ko", "en")) is None
+    monkeypatch.undo()
+    monkeypatch.setattr(dv, "AI_MAX", 3)
+    for i in range(6):
+        dv.ai_cache_put((str(i),), {"text": "x"})
+    assert len(dv._ai_cache) == 3 and dv.ai_cache_get(("5",))
+    dv._ai_cache.clear()

@@ -5,7 +5,10 @@
 """
 from __future__ import annotations
 
-from nicegui import run, ui
+import datetime as _dt
+import time
+
+from nicegui import background_tasks, run, ui
 
 from . import gemini, kcd_gate, rules
 
@@ -50,8 +53,32 @@ POPUP_CSS = (
 )
 
 
+# AI 지침은 창을 열면 자동으로 만든다. 같은 코드를 다시 열 때마다 AI를 부르지 않도록 서버 메모리에 하루 보관한다
+# (보내는 것은 코드와 KCD 상병명뿐이라 사용자끼리 함께 써도 된다).
+AI_DELAY = 0.7            # 이 시간 안에 다른 코드로 넘어가거나 창을 닫으면 AI를 부르지 않는다
+AI_TTL = 86400
+AI_MAX = 500
+_ai_cache: dict[tuple, tuple[float, dict]] = {}
+
+
+def ai_cache_get(key: tuple) -> dict | None:
+    hit = _ai_cache.get(key)
+    return dict(hit[1]) if hit and time.monotonic() - hit[0] < AI_TTL else None
+
+
+def ai_cache_put(key: tuple, state: dict) -> None:
+    _ai_cache.pop(key, None)
+    while len(_ai_cache) >= AI_MAX:
+        _ai_cache.pop(next(iter(_ai_cache)))
+    _ai_cache[key] = (time.monotonic(), dict(state))
+
+
+def _ai_key(code: str, row) -> tuple:
+    return code, row.ko, row.en
+
+
 class Body:
-    """한 코드의 정밀 분석 내용을 그린다. AI 지침은 코드별로 보관해, 다시 돌아와도 새로 요청하지 않는다."""
+    """한 코드의 정밀 분석 내용을 그린다. AI 지침은 자동으로 만들고, 만든 것은 보관해 다시 요청하지 않는다."""
 
     def __init__(self, go):
         self.go = go                       # 하위 · 같은 계열 코드를 눌렀을 때 부를 함수
@@ -108,6 +135,12 @@ class Body:
         with ui.column().classes("kcm-card w-full gap-2"):
             ui.label("AI 코딩 지침").classes("font-semibold")
             self.ai_box = ui.column().classes("w-full gap-2")
+            if code not in self.ai:
+                kept = ai_cache_get(_ai_key(code, row))
+                if kept:
+                    self.ai[code] = kept
+                else:                              # 이 타이머는 다른 코드로 넘어가면 함께 지워진다
+                    ui.timer(AI_DELAY, lambda c=code: background_tasks.create(self._ask(gate, c)), once=True)
         self._draw_ai(gate)
 
         def code_list(title: str, sub: str, codes: list[str], empty: str) -> None:
@@ -163,7 +196,7 @@ class Body:
         state = self.ai.get(code) or {}
         box.clear()
         with box:
-            if state.get("busy"):
+            if state.get("busy") or not state:
                 ui.label("AI가 분석 중입니다…").classes("text-sm text-muted")
                 ui.linear_progress(show_value=False).props("indeterminate")
                 return
@@ -175,22 +208,29 @@ class Body:
                     for c_ in found:
                         ui.label(f"{c_}  {gate.name(c_)}").classes("text-sm")
                 ui.label("AI가 쓴 설명은 참고용이며 KCD 데이터가 아닙니다 — 상병명은 위의 KCD 데이터 이름으로 확인하세요.").classes("text-sm text-muted")
+                with ui.row().classes("items-center gap-2"):
+                    ui.label(f"AI가 만든 시각 {state.get('at', '')}").classes("text-muted").style("font-size:11.5px")
+                    ui.button("다시 생성", icon="refresh", on_click=lambda c=code: self._ask(gate, c)).props("flat dense no-caps size=sm")
                 return
-            if state.get("error"):
-                ui.label(f"실패 — {state['error']}").classes("text-sm text-muted")
-            ui.button("AI 지침 보기", icon="auto_awesome", on_click=lambda: self._ask(gate)).props("no-caps outline")
+            ui.label(f"실패 — {state.get('error', '')}").classes("text-sm text-muted")
+            ui.button("다시 시도", icon="refresh", on_click=lambda c=code: self._ask(gate, c)).props("no-caps outline")
 
-    async def _ask(self, gate) -> None:
-        code = self.code
+    async def _ask(self, gate, code: str) -> None:
+        if (self.ai.get(code) or {}).get("busy") or self.ai_box is None or self.ai_box.is_deleted:
+            return
         row = gate.rows[code]
         self.ai[code] = {"busy": True}
-        self._draw_ai(gate)
+        if self.code == code:
+            self._draw_ai(gate)
         sysmsg = ("당신은 한국 병원 심사·코딩 전문가입니다. 주어진 KCD 코드에 대해 코딩 시 주의점을 한국어로 간결히 정리합니다. "
                   "형식: 1) 이 코드가 쓰이는 상황 2) 흔한 오류·삭감 사유 3) 함께/대신 고려할 코드. 각 항목 2~3줄 이내, 불확실하면 확인이 필요하다고 쓰세요.")
         try:
             # 답이 중간에 끊기지 않게 길이 한도를 넉넉히(생각하는 모델은 한도를 생각에도 쓴다), 빠른 모델부터 쓴다
             txt = await run.io_bound(gemini.generate_race, sysmsg, [{"text": f"코드: {code}\n명칭: {row.ko}\n영문: {row.en}"}], 8192)
-            self.ai[code] = {"text": gate.scrub(txt)}          # AI가 쓴 글에서 KCD 데이터에 없는 코드는 지운다
+            self.ai[code] = {"text": gate.scrub(txt),          # AI가 쓴 글에서 KCD 데이터에 없는 코드는 지운다
+                             "at": _dt.datetime.now(_dt.timezone(_dt.timedelta(hours=9))).strftime("%m-%d %H:%M")}
+            if txt.strip():
+                ai_cache_put(_ai_key(code, row), self.ai[code])
         except Exception as ex:  # noqa: BLE001
             self.ai[code] = {"error": str(ex)}
         if self.code == code and self.ai_box is not None and not self.ai_box.is_deleted:
