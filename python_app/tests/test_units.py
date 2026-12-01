@@ -430,3 +430,16 @@ def test_er_map_colors_popup_and_pin():
     out = popup_html(x, {"addr": "<b>주소</b>", "pos": (37.5, 127.0)}, now)
     assert "<script>" not in out and "<b>주소</b>" not in out and "map.kakao.com/link/to/" in out and "기관 대표전화" in out
     assert 'data-erpin="T1"' in table_html([x], now, {"T1": {}}) and "data-erpin" not in table_html([x], now, {})
+
+
+def test_er_map_focuses_cluster_only_when_far_points_shrink_it():
+    from app.phase9 import bounds, core_points
+    city = [(37.45 + i * 0.008, 126.65 + (i % 4) * 0.02) for i in range(10)]
+    island = (37.958, 124.714)
+    core = core_points(city + [island])
+    assert island not in core and set(city) <= set(core)
+    assert core_points(city) == city                                      # 고르게 모여 있으면 전체
+    spread = [(35.0 + i * 0.25, 126.8 + (i % 5) * 0.3) for i in range(12)]
+    assert core_points(spread) == spread                                  # 넓게 퍼진 지역도 전체
+    assert core_points([city[0], island]) == [city[0], island]
+    assert bounds([island, city[0]]) == [[37.45, 124.714], [37.958, 126.65]]

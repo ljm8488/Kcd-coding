@@ -5,7 +5,9 @@
 from __future__ import annotations
 
 import html
+import math
 import re
+from statistics import median
 from urllib.parse import quote
 
 from nicegui import run, ui
@@ -27,6 +29,7 @@ _CSS = """.kcm-er-warn{border:2px solid var(--bad);border-radius:10px;padding:12
 .kcm-erwrap.stale tbody{opacity:.4}
 .kcm-ermap{width:100%;height:460px;border:1px solid var(--color-divider);border-radius:10px;overflow:hidden;position:relative;z-index:0}
 .kcm-ermap.stale .leaflet-overlay-pane,.kcm-ermap.stale .leaflet-popup-pane{opacity:.35}
+.kcm-ermap img.leaflet-tile{mix-blend-mode:normal!important}  /* 화면 확대 비율이 100%가 아닐 때 지도 조각 사이에 생기는 흰 줄 방지 */
 .kcm-ermap .leaflet-popup-content{font-size:13px;line-height:1.6;color:#1b1f24;min-width:210px}
 .kcm-ermap .leaflet-popup-content a{color:#0b57b7;font-weight:700}
 .kcm-er-dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin:0 5px 0 12px;vertical-align:-1px}
@@ -89,6 +92,28 @@ def popup_html(x: dict, place: dict, now) -> str:
     when = "입력 시각 확인 불가" if mins is None else f'{x["at"]:%m-%d %H:%M} 입력' + (" · 오래된 정보" if mins >= er.OLD_MIN else "")
     return (f'<b>{html.escape(x["name"])}</b><br>{html.escape(place["addr"])}<br>'
             f'{er.BEDS[0][1]}: <b>{bed}</b> ({when})<br>{er.TEL_LABEL}: {_tel(x["tel"])}<br>{links}')
+
+
+def _km(a: tuple, b: tuple) -> float:
+    return math.hypot((a[0] - b[0]) * 111.0, (a[1] - b[1]) * 111.0 * math.cos(math.radians((a[0] + b[0]) / 2)))
+
+
+def bounds(points: list) -> list:
+    return [[min(p[0] for p in points), min(p[1] for p in points)], [max(p[0] for p in points), max(p[1] for p in points)]]
+
+
+def core_points(points: list) -> list:
+    """처음 화면에 크게 보여 줄 ‘모인 곳’ — 섬처럼 멀리 떨어진 곳 때문에 지도가 작아질 때만 일부를 고른다.
+    그렇게 해도 지도가 크게 달라지지 않으면 전체를 돌려준다."""
+    if len(points) < 4:
+        return points
+    center = (median(p[0] for p in points), median(p[1] for p in points))
+    dist = [_km(p, center) for p in points]
+    limit = max(median(dist) * 3, 10.0)
+    core = [p for p, d in zip(points, dist) if d <= limit]
+    if len(core) < max(3, len(points) * 0.6) or _km(*bounds(core)) > _km(*bounds(points)) * 0.6:
+        return points
+    return core
 
 
 def table_html(items: list, now, places: dict | None = None) -> str:
@@ -213,8 +238,15 @@ def er_page() -> None:
                     + "<br>점 색만 보고 이송을 판단하지 마세요."
                     + (f" 위치 정보가 없는 {len(items) - len(located)}곳은 지도에 없고 목록에만 있습니다." if len(located) < len(items) else "")
                     + "</div>")
-            lats, lons = [places[x["id"]]["pos"][0] for x in located], [places[x["id"]]["pos"][1] for x in located]
-            m = ui.leaflet(center=(sum(lats) / len(lats), sum(lons) / len(lons)), zoom=11).classes("kcm-ermap")
+            points = [places[x["id"]]["pos"] for x in located]
+            core = core_points(points)
+            if len(core) < len(points):             # 일부를 크게 보여 줄 때는 나머지가 있다는 것을 반드시 알린다
+                with ui.row().classes("w-full items-center gap-2"):
+                    ui.button("모인 곳 크게 보기", icon="zoom_in", on_click=lambda: fit(core)).props("outline dense no-caps size=sm")
+                    ui.button(f"전체 보기 ({len(points)}곳)", icon="zoom_out_map", on_click=lambda: fit(points)).props("outline dense no-caps size=sm")
+                    ui.label(f"처음 화면은 병원이 모인 곳입니다. 떨어진 {len(points) - len(core)}곳은 ‘전체 보기’로 확인하세요.") \
+                        .style("font-size:12.5px;font-weight:700;color:var(--warn)")
+            m = ui.leaflet(center=core[0], zoom=11).classes("kcm-ermap")
             m.clear_layers()                       # 기본 배경 대신 OpenStreetMap이 안내하는 주소를 쓴다
             m.tile_layer(url_template="https://tile.openstreetmap.org/{z}/{x}/{y}.png", options={
                 "maxZoom": 19, "attribution": '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'})
@@ -234,8 +266,12 @@ def er_page() -> None:
         st.update(map=m, pins=pins)
         for layer, _, content in pins.values():
             layer.run_method("bindPopup", content, {"maxWidth": 260, "autoPanPaddingTopLeft": [54, 12], "autoPanPaddingBottomRight": [12, 24]})
-        m.run_map_method("fitBounds", [[min(lats), min(lons)], [max(lats), max(lons)]], {"padding": [30, 30], "maxZoom": 15})
+        fit(core)
         check_age()
+
+    def fit(points: list) -> None:
+        if st["map"]:
+            st["map"].run_map_method("fitBounds", bounds(points), {"padding": [30, 30], "maxZoom": 15, "animate": False})
 
     def show_pin(e) -> None:
         m, hit = st["map"], st["pins"].get(str(e.args))
