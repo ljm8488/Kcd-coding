@@ -76,6 +76,19 @@ def pw_matches(rec: dict, ident: str, pw: str) -> tuple[bool, bool]:
     return False, False
 
 
+def can_postpone_password(uid: str, rec: dict | None) -> bool:
+    """임시 비밀번호 변경을 ‘다음에’ 할 수 있는지. 시스템 관리자(admin)가 초기 비밀번호 1234 를 그대로 쓰면 미룰 수 없다
+    (누구나 아는 값으로 전체 권한이 열리기 때문). 계정 정보를 확인하지 못해도 미루지 않는다."""
+    if not rec:
+        return False
+    return not (uid == "admin" and pw_matches(rec, "admin", "1234")[0])
+
+
+def must_change_password(u: dict) -> bool:
+    """이 접속에서 비밀번호 변경 화면으로 먼저 보내야 하는지 — ‘다음에 변경’을 고른 접속은 보내지 않는다"""
+    return bool(u.get("tempPw")) and not u.get("pwLater")
+
+
 def is_email(x: str) -> bool:
     """로그인에 쓰는 이메일 형식 — Gmail 뿐 아니라 기관 메일(aaaa@core.kr) 등 어느 도메인이나. 도메인은 점이 있어야 하고 끝은 글자 2자 이상."""
     s = (x or "").strip()

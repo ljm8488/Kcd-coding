@@ -17,7 +17,7 @@ from nicegui import app, ui
 
 from . import colresize, detail_view, kcd_sync, perms, searchbox, store
 from .search import KcdIndex
-from .security import ROLE_LABEL, acc_status, authenticate, pw_key
+from .security import ROLE_LABEL, acc_status, authenticate, must_change_password, pw_key
 
 _index: dict = {"at": None, "idx": None}
 
@@ -377,7 +377,7 @@ def layout(active: str) -> None:
     """원본과 같은 구성 — 상단 헤더(K 로고) + 경로 표시줄 + 그룹형 왼쪽 메뉴(하단 계정 패널) + 본문. 이후 요소는 본문에 들어간다."""
     u = user()
     dm = apply_theme()
-    if u.get("tempPw") and active != "password":   # 임시 비밀번호로 들어왔으면 먼저 비밀번호를 바꾸게 한다
+    if must_change_password(u) and active != "password":   # 임시 비밀번호로 들어왔으면 먼저 비밀번호를 바꾸게 한다 (‘다음에 변경’ 가능)
         ui.navigate.to("/password")
     with ui.element("header").classes("kcm-header"):
         with ui.element("div").classes("kcm-header-in"):

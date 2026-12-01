@@ -7,7 +7,7 @@ from nicegui import app, ui
 
 from . import store
 from .main import layout, require_login, user
-from .security import hash_strong, password_problem, pw_matches
+from .security import can_postpone_password, hash_strong, password_problem, pw_matches
 
 
 def _record(uid: str) -> dict | None:
@@ -41,11 +41,15 @@ def password_page() -> None:
     layout("password")
     me = user()
     forced = bool(me.get("tempPw"))
+    later_ok = forced and can_postpone_password(me["id"], _record(me["id"]))
     with ui.column().classes("w-full gap-4").style("max-width:520px"):
         ui.label("비밀번호 변경").classes("kcm-h1")
         if forced:
             ui.html('<div style="border:1px solid var(--warn);border-radius:10px;padding:10px 12px;font-size:13px;color:var(--warn)">'
-                    "임시 비밀번호로 로그인했습니다. <b>새 비밀번호를 정해야 다른 화면을 쓸 수 있습니다.</b></div>")
+                    "임시 비밀번호로 로그인했습니다. "
+                    + ("<b>새 비밀번호를 정해 주세요.</b> 지금 바꾸기 어려우면 ‘다음에 변경’을 누르세요. 다음 로그인 때 다시 안내합니다."
+                       if later_ok else "<b>새 비밀번호를 정해야 다른 화면을 쓸 수 있습니다.</b>"
+                       + (" (시스템 관리자 초기 비밀번호는 미룰 수 없습니다.)" if me["id"] == "admin" else "")) + "</div>")
         with ui.column().classes("kcm-card w-full gap-3"):
             cur = ui.input("현재 비밀번호", password=True, password_toggle_button=True).props("dense outlined").classes("w-full")
             new = ui.input("새 비밀번호", password=True, password_toggle_button=True).props("dense outlined").classes("w-full")
@@ -76,8 +80,20 @@ def password_page() -> None:
                 save_password(me["id"], new.value, temp=False)
                 u = dict(user())
                 u["tempPw"] = False
+                u.pop("pwLater", None)
                 app.storage.user["user"] = u
                 ui.notify("비밀번호를 바꿨습니다.", type="positive")
                 ui.navigate.to("/search")
             ui.button("비밀번호 변경", on_click=submit).props("no-caps unelevated color=primary").classes("w-full").style("min-height:44px")
             new2.on("keydown.enter", submit)
+
+            def later() -> None:
+                if not can_postpone_password(me["id"], _record(me["id"])):       # 누르는 시점에 다시 확인
+                    msg.set_text("지금은 비밀번호 변경을 미룰 수 없습니다.")
+                    return
+                u = dict(user())
+                u["pwLater"] = True          # 이번 접속에만 — 계정의 임시 표시(pwTemp)는 그대로라 다음 로그인 때 다시 안내한다
+                app.storage.user["user"] = u
+                ui.navigate.to("/search")
+            if later_ok:
+                ui.button("다음에 변경", on_click=later).props("no-caps outline color=primary").classes("w-full").style("min-height:44px")
