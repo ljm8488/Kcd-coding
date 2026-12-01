@@ -86,7 +86,25 @@ def kcd_list_page() -> None:
 .kcm-kt .no{color:var(--muted);text-align:right;width:62px}.kcm-kt .cd{font-family:ui-monospace,Menlo,monospace;font-weight:700;color:var(--accent-hi);white-space:nowrap;width:96px}
 .kcm-kt .en,.kcm-kt .sy{color:var(--muted)}
 .kcm-kt .kcm-3d{font:inherit;font-size:12.5px;font-weight:700}
-.kcm-ktwrap{width:100%;overflow:auto;max-height:62vh;border:1px solid var(--color-divider);border-radius:10px;background:var(--surface)}""")
+.kcm-ktwrap{width:100%;overflow:auto;max-height:62vh;border:1px solid var(--color-divider);border-radius:10px;background:var(--surface)}
+/* 페이지 이동 — 둥근 화살표(처음 · 이전 | 번호 | 다음 · 마지막), 번호는 네모 단추, 지금 쪽은 주황 테두리 */
+.kcm-pager{--pg-line:#a8486a;--pg-on:#e8893b}
+.kcm-pager,.kcm-pager .q-pagination__content,.kcm-pager .q-pagination__middle{align-items:center;gap:6px;flex-wrap:nowrap}
+.kcm-pager .q-btn{margin:0!important;padding:0!important;min-width:0}
+.kcm-pager .q-btn::before{box-shadow:none!important;border:0!important}
+.kcm-pager .q-btn:not(.q-pagination__middle .q-btn){width:40px;height:40px;min-height:40px;border-radius:50%!important;
+ border:1.5px solid var(--pg-line)!important;background:transparent!important;color:var(--pg-line)!important}
+.kcm-pager .q-btn.disabled{opacity:.38!important}
+.kcm-pager .q-pagination__middle{margin:0 6px;padding:0 12px;border-left:1.5px solid var(--color-divider);border-right:1.5px solid var(--color-divider)}
+.kcm-pager .q-pagination__middle .q-btn{width:auto;min-width:42px!important;height:42px;min-height:42px;padding:0 6px!important;border-radius:9px!important;font-weight:700;font-size:14.5px;
+ border:2px solid color-mix(in srgb,var(--muted) 55%,transparent)!important;background:var(--surface-2)!important;color:var(--color-text)!important}
+.kcm-pager .q-pagination__middle .q-btn[aria-current]{border-color:var(--pg-on)!important;
+ background:color-mix(in srgb,var(--pg-on) 20%,var(--surface))!important;box-shadow:0 0 0 1px var(--pg-on)}
+.kcm-pager .q-btn:not(.disabled):hover{filter:brightness(1.18)}
+@media (max-width:520px){.kcm-pager,.kcm-pager .q-pagination__content,.kcm-pager .q-pagination__middle{gap:3px}
+ .kcm-pager .q-btn:not(.q-pagination__middle .q-btn){width:30px;height:30px;min-height:30px}
+ .kcm-pager .q-pagination__middle{margin:0 2px;padding:0 4px}
+ .kcm-pager .q-pagination__middle .q-btn{min-width:29px!important;height:34px;min-height:34px;padding:0 2px!important;font-size:13px}}""")
 
     with ui.column().classes("w-full max-w-6xl gap-3"):
         ui.label("KCD 데이터 목록 검색").classes("kcm-h1")
@@ -111,7 +129,9 @@ def kcd_list_page() -> None:
         verify_box = ui.column().classes("w-full gap-0")
         with ui.row().classes("w-full items-center justify-between"):
             total_lbl = ui.label("").style("font-size:13px;font-weight:600")
-            pager = ui.pagination(1, 1, direction_links=True).props("max-pages=7 boundary-numbers")
+            pager = ui.pagination(1, 1, direction_links=True).classes("kcm-pager").props(
+                'max-pages=5 boundary-links :boundary-numbers="false" :ellipses="false" '
+                'icon-first=keyboard_double_arrow_left icon-prev=chevron_left icon-next=chevron_right icon-last=keyboard_double_arrow_right')
         table_box = ui.element("div").classes("w-full")
 
     def rows() -> list:
@@ -135,7 +155,8 @@ def kcd_list_page() -> None:
         pager.set_value(st["page"])
         pager.set_visibility(pages > 1)
         part = hits[start:start + per]
-        total_lbl.set_text(f"조회 {len(hits):,}건" + (f" 중 {start + 1:,} ~ {start + len(part):,}번째" if part else ""))
+        total_lbl.set_text(f"조회 {len(hits):,}건" + (f" 중 {start + 1:,} ~ {start + len(part):,}번째" if part else "")
+                           + (f" · {st['page']:,} / {pages:,}쪽" if pages > 1 else ""))
         table_box.clear()
         with table_box:
             if not part:

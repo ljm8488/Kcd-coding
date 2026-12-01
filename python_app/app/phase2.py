@@ -123,6 +123,12 @@ def load_cond() -> dict:
 
 
 # ───────────── 조건 설정 ─────────────
+# 문서 첨부 칸의 개인정보 경고. 자동 가림은 글자를 읽은 뒤에 적용되므로 이미지 · PDF는 가리기 전의 원본이 판독 서비스로 간다.
+PII_WARNING = ('<div class="kcm-piiwarn" role="alert"><i class="q-icon material-icons" aria-hidden="true">warning</i><div>'
+               '<strong>환자 개인정보(이름, 전화번호, 주소 등)는 넣지 마세요!</strong>'
+               '<span>이미지 · PDF는 가리지 않은 원본이 판독 서비스(Gemini · Google)로 전송됩니다. 개인정보를 지운 뒤 첨부하세요. '
+               '글자의 자동 가림은 완전하지 않습니다.</span></div></div>')
+
 @ui.page("/cond")
 def cond_page() -> None:
     if not require_login():
@@ -417,11 +423,12 @@ window.kcmSnip=function(){
                 tag = f"첨부 {n}개" if n else "선택"
                 return ('<div class="kcm-docs-head"><span class="kcm-docs-ic"><i class="q-icon material-icons">attach_file</i></span>'
                         f'<span class="kcm-docs-tx"><b>문서 첨부 · 판독 <em>{tag}</em></b>'
-                        '<small>소견서 · 진단서 · 진료의뢰서를 파일 · 캡처 · 붙여넣기로 첨부하면 자동으로 읽어 줍니다</small></span>'
+                        '<small>소견서 · 진단서 · 진료의뢰서를 파일 · 캡처 · 붙여넣기로 첨부하면 자동으로 읽어 줍니다</small>'
+                        f'{PII_WARNING}</span>'
                         '</div>')
             with docs_exp.add_slot("header"):
-                with ui.row().classes("items-center w-full no-wrap gap-2"):
-                    docs_head = ui.html(docs_head_html()).classes("grow").style("min-width:0")
+                with ui.row().classes("items-center w-full no-wrap gap-2 kcm-docs-row"):
+                    docs_head = ui.html(docs_head_html()).classes("grow kcm-docs-title").style("min-width:0")
                     # 펼치지 않고도 바로 첨부할 수 있는 두 버튼 (클릭이 펼침 동작으로 번지지 않게 .stop)
                     ui.button("파일 선택", icon="folder_open", on_click=lambda: (docs_exp.set_value(True), up.run_method("pickFiles"))) \
                         .props("unelevated no-caps color=primary").on("click.stop", lambda: None).style("flex:none")
@@ -783,6 +790,14 @@ window.kcmSnip=function(){
             ".kcm-docs-tx em{font-style:normal;font-size:11px;font-weight:600;margin-left:8px;padding:2px 8px;border-radius:999px;"
             "border:1px solid var(--color-accent);color:var(--color-accent);vertical-align:middle}"
             ".kcm-docs-tx small{font-size:12.5px;color:var(--muted);line-height:1.4}"
+            # 좁은 화면: 제목 · 경고가 한 줄을 모두 쓰고 단추는 아래 줄로
+            "@media (max-width:900px){.kcm-docs-row{flex-wrap:wrap!important}.kcm-docs-row>.kcm-docs-title{flex:1 1 100%!important}"
+            ".kcm-docs-ic{display:none}}"
+            ".kcm-piiwarn{display:flex;align-items:flex-start;gap:8px;margin-top:6px;padding:7px 12px;border:2px solid var(--bad);border-radius:8px;"
+            "background:color-mix(in srgb,var(--bad) 14%,var(--surface));white-space:normal;line-height:1.5;text-align:left}"
+            ".kcm-piiwarn>.q-icon{flex:none;font-size:21px;color:var(--bad);margin-top:1px}"
+            ".kcm-piiwarn strong{display:block;font-size:15px;font-weight:800;color:var(--bad)}"
+            ".kcm-piiwarn span{display:block;font-size:12.5px;color:var(--color-text)}"
             ".kcm-docs .q-item__section--side{color:var(--color-accent)}"
             ".kcm-inputcol textarea::placeholder{color:#8e959c!important;opacity:1!important;font-weight:400}"
             ".kcm-steps{padding:10px 14px;border-radius:12px;background:var(--surface);border:1px solid var(--color-divider)}"

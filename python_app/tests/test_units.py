@@ -462,9 +462,10 @@ def test_ai_guide_cache_expires_and_is_bounded(monkeypatch):
     dv._ai_cache.clear()
 
 
-def test_er_province_search_matches_short_names():
-    from app.phase9 import SIDO_OPTIONS
-    assert list(SIDO_OPTIONS) == er.SIDO                                   # API에 보내는 값은 정식 이름 그대로
-    for typed in ["서울", "부산", "대구", "인천", "광주", "대전", "울산", "세종", "경기", "강원", "충북", "충남", "전북", "전남", "경북", "경남", "제주"]:
-        assert [v for v, label in SIDO_OPTIONS.items() if typed in label], typed
-    assert [v for v, label in SIDO_OPTIONS.items() if "충남" in label] == ["충청남도"]
+def test_er_province_box_lists_official_names_and_short_names():
+    from app import sidobox
+    assert list(sidobox.OPTIONS) == er.SIDO                                # 서버에 보내는 값은 정식 이름 그대로
+    out = sidobox.markup()
+    assert all(f'data-v="{s}"' in out for s in er.SIDO) and out.count('role="option"') == len(er.SIDO)
+    assert 'data-k="충청남도|충남"' in out and "충청남도 (충남)</li>" in out
+    assert "e.target.value=" not in sidobox.JS                              # 입력 중인 글자를 스크립트가 덮어쓰지 않는다

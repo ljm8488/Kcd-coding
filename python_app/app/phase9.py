@@ -13,7 +13,7 @@ from urllib.parse import quote
 
 from nicegui import run, ui
 
-from . import er
+from . import er, sidobox
 from .main import layout, require_login
 
 _CSS = """.kcm-er-warn{border:2px solid var(--bad);border-radius:10px;padding:12px 16px;width:100%;box-sizing:border-box;line-height:1.6}
@@ -41,9 +41,12 @@ _CSS = """.kcm-er-warn{border:2px solid var(--bad);border-radius:10px;padding:12
 .kcm-er-split{display:flex;flex-direction:column;gap:12px;width:100%}
 .kcm-er-split>.kcm-er-mappane{order:-1;min-width:0}
 .kcm-er-bigonly{display:none!important}
+.kcm-er-mapbox{position:relative;width:100%;display:flex;flex-direction:column}
+.kcm-er-mapbox>.q-btn.kcm-er-bigbtn{position:absolute;bottom:28px;left:10px;z-index:1000;box-shadow:0 2px 10px rgba(0,0,0,.45)}
 .kcm-er-bar{display:none}
 .kcm-er-mappane.big{position:fixed!important;inset:0;z-index:7000;background:var(--surface);padding:10px 14px;box-sizing:border-box;display:flex;flex-direction:column;flex-wrap:nowrap}
 .kcm-er-mappane.big .kcm-er-bigonly.on{display:block!important}
+.kcm-er-mappane.big .kcm-er-mapbox{flex:1 1 0;min-height:0}
 .kcm-er-mappane.big .kcm-ermap{flex:1 1 0;height:auto!important;min-height:0}
 /* 넓은 화면: 목록은 왼쪽, 지도는 오른쪽 — 목록은 안에서 스크롤하고, 병원마다 카드로 보여 준다 */
 @media (min-width:1100px){
@@ -53,13 +56,15 @@ _CSS = """.kcm-er-warn{border:2px solid var(--bad);border-radius:10px;padding:12
  .kcm-er-split:not(.nomap)>.kcm-er-bar:hover::before,.kcm-er-split:not(.nomap)>.kcm-er-bar:focus-visible::before,.kcm-er-split>.kcm-er-bar.drag::before{background:var(--color-accent);height:110px}
  .kcm-er-split:not(.nomap)>.kcm-er-mappane{order:0;grid-column:3;grid-row:1;height:100%;min-height:0;flex-wrap:nowrap}
  .kcm-er-split:not(.nomap)>.kcm-erwrap{grid-column:1;grid-row:1;height:100%;min-height:0;overflow-y:auto;overflow-x:hidden;box-sizing:border-box;container-type:inline-size}
- .kcm-er-split:not(.nomap) .kcm-ermap{flex:1 1 0;height:auto!important;min-height:300px}
+ .kcm-er-split:not(.nomap) .kcm-er-mapbox{flex:1 1 0;min-height:300px}
+ .kcm-er-split:not(.nomap) .kcm-ermap{flex:1 1 0;height:auto!important;min-height:0}
 }"""
 
 
 def _card_css(p: str) -> str:
     """병원 카드 모양 — 이름 / [지도에서 보기 · 대표전화 · 입력 시각] 한 줄 / 병상 박스. p 는 적용할 범위"""
-    box = "border:1px solid color-mix(in srgb,var(--muted) 45%,transparent);border-radius:8px;background:var(--surface-2)"
+    box = ("border:1.5px solid color-mix(in srgb,var(--bc) 80%,transparent);border-radius:8px;"
+           "background:color-mix(in srgb,var(--bc) 17%,var(--surface))")
     return "".join(f"{p} {sel}{{{body}}}" for sel, body in [
         (".kcm-er,P .kcm-er tbody", "display:block!important;width:100%!important"),
         (".kcm-er thead,P .kcm-er colgroup", "display:none!important"),
@@ -73,15 +78,20 @@ def _card_css(p: str) -> str:
         (".kcm-er td.wide", "order:1;flex:0 0 auto;margin-right:3px;font-size:13px;line-height:1.5"),
         (".kcm-er td.wide br", "display:none"),
         (".kcm-er td.wide::before", "content:attr(data-l);margin-right:5px;font-size:11.5px;color:var(--muted)"),
-        (".kcm-er td.bed", f"order:3;flex:1 1 0;position:relative;align-self:stretch;min-height:46px;padding:4px 8px;{box}"),
-        (".kcm-er td.bed::before", "content:attr(data-l);display:block;font-size:11px;line-height:1.3;color:var(--muted);word-break:keep-all"),
-        (".kcm-er td.bed .kcm-er-ic", "display:block;position:absolute;right:6px;bottom:4px;font-size:20px;color:var(--color-accent);opacity:.85;pointer-events:none"),
+        (".kcm-er td.bed", f"order:3;flex:1 1 0;position:relative;align-self:stretch;min-height:54px;padding:4px 8px 5px;{box}"),
+        (".kcm-er td.bed::before", "content:attr(data-l);display:block;font-size:13px;font-weight:700;line-height:1.3;color:var(--color-text);word-break:keep-all"),
+        (".kcm-er td.bed .n", "font-size:21px;font-weight:800;line-height:1.3"),
+        (".kcm-er td.bed .n:not(.zero)", "color:var(--color-text)"),
+        (".kcm-er td.bed .none", "font-size:13.5px;font-weight:600;color:var(--color-text);opacity:.78"),
+        (".kcm-er td.bed .kcm-er-ic", "display:block;position:absolute;right:6px;bottom:4px;font-size:22px;color:color-mix(in srgb,var(--bc) 72%,var(--color-text));pointer-events:none"),
     ]).replace(",P ", f",{p} ")
 
 
 _WIDE = ".kcm-er-split:not(.nomap)"
 _NARROW_BEDS = " .kcm-er td.bed{flex:1 1 calc(50% - 6px)}"          # 폭이 좁으면 병상 박스를 두 칸씩
-_CSS += (".kcm-er-ic{display:none}"
+# 항목 색 — 어느 항목인지 구분하는 색일 뿐 병상 상태를 뜻하지 않는다 (상태로 읽히는 빨강 · 초록은 쓰지 않는다)
+BED_COLOR = {"hvec": "#3b82f6", "hvoc": "#8b5cf6", "hvicc": "#0ea5b7", "hvgc": "#b7862f"}
+_CSS += ("".join(f".kcm-er td.b-{k}{{--bc:{c}}}" for k, c in BED_COLOR.items()) + ".kcm-er-ic{display:none}"
          "@media (max-width:700px){" + _card_css("body") + "body" + _NARROW_BEDS + "}"
          "@media (min-width:1100px){" + _card_css(_WIDE) + "@container (max-width:440px){" + _WIDE + _NARROW_BEDS + "}}")
 
@@ -111,17 +121,6 @@ def _tel(tel: str) -> str:
 
 # 병상 박스의 그림 (Material Icons) — 항목을 구분하는 장식일 뿐, 상태를 뜻하지 않는다
 BED_ICON = {"hvec": "emergency", "hvoc": "content_cut", "hvicc": "monitor_heart", "hvgc": "hotel"}
-# 시 · 도는 입력해서 찾는다. 줄인 이름이 정식 이름 속에 이어지지 않는 곳은 목록에 줄인 이름을 함께 보여 줘야 찾아진다.
-SIDO_SHORT = {"충청북도": "충북", "충청남도": "충남", "전라남도": "전남", "경상북도": "경북", "경상남도": "경남"}
-SIDO_OPTIONS = {s: f"{s} ({SIDO_SHORT[s]})" if s in SIDO_SHORT else s for s in er.SIDO}
-# Quasar는 한글 조합 중에는 걸러 주지 않아 직접 거른다. 첫 항목을 골라 둬서 Enter로 바로 선택되게 한다.
-_SIDO_JS = """<script>if(!window.__kcmErSido){window.__kcmErSido=1;document.addEventListener('input',function(e){
-var box=e.target.closest&&e.target.closest('.kcm-er-sido');if(!box)return;var m=box.className.match(/kcm-nid-(\\d+)/);if(!m)return;
-var el=window.getElement(Number(m[1])),q=el&&el.$refs&&el.$refs.qRef;if(!q)return;var v=e.target.value;
-if(e.isComposing)q.filter(v);
-clearTimeout(window.__kcmErSidoT);window.__kcmErSidoT=setTimeout(function(){var d=el.$data;
-if(v&&d.filteredOptions.length<d.initialOptions.length){q.setOptionIndex(-1);q.moveOptionSelection(1,true);}else{q.setOptionIndex(-1);}},120);
-},true);}</script>"""
 DOT = {"ok": "#1e6fd9", "zero": "#d93025", "unknown": "#7d858f"}
 _PIN_JS = """<script>if(!window.__kcmErPin){window.__kcmErPin=1;document.addEventListener('click',function(e){
 var b=e.target.closest&&e.target.closest('[data-erpin]');if(!b)return;
@@ -202,7 +201,7 @@ def table_html(items: list, now, places: dict | None = None) -> str:
                if places and x["id"] in places else "")
         cells = [f'<span class="nmtxt">{html.escape(x["name"])}</span>{pin}', _tel(x["tel"]), *[_bed(x[k]) + f'<span class="material-icons kcm-er-ic" aria-hidden="true">{BED_ICON[k]}</span>' for k, _ in er.BEDS], _entered(x["at"], now)]
         kinds = {0: ' class="nm"', 1: ' class="wide"', len(cells) - 1: ' class="wide"',
-                 **{i: ' class="bed"' for i in range(2, 2 + len(er.BEDS))}}
+                 **{i + 2: f' class="bed b-{k}"' for i, (k, _) in enumerate(er.BEDS)}}
         short = {len(cells) - 1: "입력"}          # 카드에서 한 줄에 들어가게 (표 머리글은 그대로)
         body += "<tr>" + "".join(f'<td{kinds.get(i, "")} data-l="{short.get(i, titles[i])}">{c}</td>' for i, c in enumerate(cells)) + "</tr>"
     return f'<table class="kcm-er"><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>'
@@ -215,9 +214,8 @@ def er_page() -> None:
     layout("er")
     ui.add_css(_CSS)
     ui.add_head_html(_PIN_JS)
-    ui.add_head_html(_SIDO_JS)
     ui.add_head_html(_BAR_JS)
-    st = {"got": None, "busy": False, "seq": 0, "map": None, "pins": {}, "bigbtn": None, "bigstale": None}
+    st = {"got": None, "busy": False, "seq": 0, "map": None, "pins": {}, "bigbtn": None, "bigstale": None, "sido": None}
 
     with ui.column().classes("w-full gap-3").style("max-width:1600px"):
         ui.label("응급의료기관 조회 (시험판)").classes("kcm-h1")
@@ -227,9 +225,7 @@ def er_page() -> None:
                 '위급한 상황은 <b>119</b>에 연락하세요.</div>').classes("w-full")
         with ui.column().classes("kcm-card w-full gap-2"):
             with ui.row().classes("w-full items-center gap-2"):
-                sido = ui.select(SIDO_OPTIONS, value=None, label="시 · 도 (입력해서 찾기)", with_input=True) \
-                    .props('outlined dense behavior=menu').style("min-width:240px")
-                sido.classes(f"kcm-er-sido kcm-nid-{sido.id}")
+                sidobox.create()
                 gugun = ui.input("시 · 군 · 구 (선택)", placeholder="예: 강남구").props("outlined dense maxlength=20").style("min-width:220px")
                 btn = ui.button("조회", icon="search", on_click=lambda: search()).props("no-caps unelevated color=primary")
             if not er.api_key():
@@ -271,7 +267,13 @@ def er_page() -> None:
     def region_changed() -> None:                  # 다른 지역의 결과가 남아 있지 않게
         st["seq"] += 1
         clear("‘조회’를 누르세요.")
-    sido.on_value_change(lambda _: region_changed())
+
+    def pick_sido(e) -> None:
+        value = e.args if e.args in er.SIDO else None              # 목록에 있는 정식 이름만 받는다
+        if value != st["sido"]:
+            st["sido"] = value
+            region_changed()
+    ui.on("kcm_sido", pick_sido)
     gugun.on_value_change(lambda _: region_changed())
 
     async def search() -> None:
@@ -280,10 +282,11 @@ def er_page() -> None:
         st["busy"] = True
         btn.disable()
         seq = st["seq"]
-        area = f"{sido.value or ''} {(gugun.value or '').strip()}".strip()
+        sido = st["sido"]
+        area = f"{sido or ''} {(gugun.value or '').strip()}".strip()
         clear("조회 중입니다…")
         try:
-            got = await run.io_bound(er.fetch, sido.value, gugun.value)
+            got = await run.io_bound(er.fetch, sido, gugun.value)
             if seq != st["seq"]:
                 return
             if not got["items"]:
@@ -291,7 +294,7 @@ def er_page() -> None:
                 return
             places, map_error = {}, ""
             try:                       # 위치를 못 받아도 병상 목록은 보여 준다
-                places = await run.io_bound(er.fetch_places, sido.value, gugun.value)
+                places = await run.io_bound(er.fetch_places, sido, gugun.value)
             except er.ErError as ex:
                 map_error = str(ex)
             if seq != st["seq"]:
@@ -327,8 +330,6 @@ def er_page() -> None:
             ui.label("이송 · 전원 전에는 반드시 전화로 확인하세요. (‘작게 보기’ 또는 Esc 키로 닫기)") \
                 .classes("kcm-er-bigonly on").style("color:var(--bad);font-weight:700;font-size:14px")
             st["bigstale"] = ui.label("").classes("kcm-er-bigonly").style("color:var(--bad);font-weight:700;font-size:15px")
-            st["bigbtn"] = ui.button("지도 크게 보기", icon="fullscreen", on_click=lambda: set_big("big" not in maparea.classes)) \
-                .props("unelevated no-caps size=sm color=primary")
             ui.html('<div style="font-size:12.5px;line-height:1.8">점 색은 <b>응급실 일반병상</b> 값입니다.'
                     + "".join(f'<span class="kcm-er-dot" style="background:{DOT[k]}"></span>{t}' for k, t in [
                         ("ok", "1 이상"), ("zero", "0 이하"), ("unknown", f"정보 없음 · 입력한 지 {er.OLD_MIN}분 이상")])
@@ -343,7 +344,10 @@ def er_page() -> None:
                     ui.button(f"전체 보기 ({len(points)}곳)", icon="zoom_out_map", on_click=lambda: fit(points)).props("outline dense no-caps size=sm")
                     ui.label(f"처음 화면은 병원이 모인 곳입니다. 떨어진 {len(points) - len(core)}곳은 ‘전체 보기’로 확인하세요.") \
                         .style("font-size:12.5px;font-weight:700;color:var(--warn)")
-            m = ui.leaflet(center=core[0], zoom=11).classes("kcm-ermap")
+            with ui.element("div").classes("kcm-er-mapbox"):
+                m = ui.leaflet(center=core[0], zoom=11).classes("kcm-ermap")
+                st["bigbtn"] = ui.button("지도 크게 보기", icon="fullscreen", on_click=lambda: set_big("big" not in maparea.classes)) \
+                    .props("unelevated no-caps size=sm color=primary").classes("kcm-er-bigbtn")
             m.clear_layers()                       # 기본 배경 대신 OpenStreetMap이 안내하는 주소를 쓴다
             m.tile_layer(url_template="https://tile.openstreetmap.org/{z}/{x}/{y}.png", options={
                 "maxZoom": 19, "attribution": '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'})
@@ -375,6 +379,7 @@ def er_page() -> None:
         if not m or not hit:
             return
         layer, pos, _ = hit
+        m.run_map_method("invalidateSize")          # 폭을 바꾼 뒤에도 지금 크기를 기준으로 가운데에 오게
         m.run_map_method("setView", list(pos), 16, {"animate": False})
         layer.run_method("openPopup")
         ui.run_javascript(f"document.getElementById('{m.html_id}')?.scrollIntoView({{behavior:'smooth',block:'nearest'}})")
