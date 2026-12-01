@@ -309,6 +309,56 @@ def index_page() -> None:
         if trees:
             show(trees[0])
 
+# 내성균 약어 점검 칸 — 아래 손잡이를 끌어 높이를 바꾼다. 높이는 화면(html)의 변수에 두어 칸이 다시 그려져도 유지되고,
+# 이 PC의 브라우저에 기억한다. 내용보다 크게는 늘어나지 않는다(max-height). 두 번 누르면 처음 높이.
+AMR_CSS = (
+    ".kcm-amr{flex:none;max-height:var(--kcm-amr-h,240px);overflow:auto}"
+    ".kcm-amrbar{flex:none;display:flex;align-items:center;justify-content:center;gap:8px;height:22px;width:100%;margin-top:-4px;"
+    "cursor:ns-resize;touch-action:none;user-select:none;border-radius:8px;border:1px dashed var(--color-accent);"
+    "color:var(--color-accent);font-size:11.5px;font-weight:700;background:color-mix(in srgb,var(--color-accent) 8%,transparent)}"
+    ".kcm-amrbar::before{content:'';width:44px;height:5px;border-top:2px solid currentColor;border-bottom:2px solid currentColor}"
+    ".kcm-amrbar:hover,.kcm-amrbar:focus-visible,.kcm-amrbar.drag{background:color-mix(in srgb,var(--color-accent) 22%,transparent);outline:none}"
+    # 높이를 바꾼 뒤에는 오른쪽 칸이 아래로 길어진다 — 코드 후보 칸이 눌려 사라지지 않게
+    "html.kcm-amr-sized .kcm-split>.kcm-aicol:has(>.kcm-amr:not(.hidden)){height:auto!important}"
+    "html.kcm-amr-sized .kcm-split .kcm-aicol:has(>.kcm-amr:not(.hidden))>.kcm-scroll{flex:none!important;min-height:320px;max-height:62vh}"
+)
+AMR_BAR_JS = """<script>(function(){
+if(window.__kcmAmrBar) return; window.__kcmAmrBar=true;
+var KEY='kcm_amr_h', MIN=90, MAX=1600, root=document.documentElement;
+function store(v){ try{ v ? localStorage.setItem(KEY,v) : localStorage.removeItem(KEY) }catch(e){} }
+function apply(h){
+  if(h){ root.style.setProperty('--kcm-amr-h', h+'px'); root.classList.add('kcm-amr-sized') }
+  else { root.style.removeProperty('--kcm-amr-h'); root.classList.remove('kcm-amr-sized') }
+}
+function boxOf(bar){ var b=bar.previousElementSibling; while(b && !b.classList.contains('kcm-amr')) b=b.previousElementSibling; return b }
+function limit(box,h){ return Math.round(Math.max(MIN, Math.min(h, box.scrollHeight+2, MAX))) }
+try{ var saved=parseInt(localStorage.getItem(KEY),10); if(saved>=MIN && saved<=MAX) apply(saved) }catch(e){}
+var d=null;
+document.addEventListener('pointerdown',function(e){
+  var bar=e.target.closest && e.target.closest('.kcm-amrbar'); if(!bar || e.button!==0) return;
+  var box=boxOf(bar); if(!box) return;
+  var ratio=box.getBoundingClientRect().height/(box.offsetHeight||1) || 1;
+  d={bar:bar, box:box, y:e.pageY, h:box.offsetHeight, ratio:ratio, last:null};
+  bar.classList.add('drag'); e.preventDefault();
+});
+document.addEventListener('pointermove',function(e){
+  if(!d) return;
+  if(e.clientY>window.innerHeight-24) window.scrollBy(0,18);
+  d.last=limit(d.box, d.h+(e.pageY-d.y)/d.ratio); apply(d.last);
+});
+function end(){ if(!d) return; d.bar.classList.remove('drag'); if(d.last) store(d.last); d=null }
+document.addEventListener('pointerup',end); document.addEventListener('pointercancel',end);
+document.addEventListener('dblclick',function(e){ if(e.target.closest && e.target.closest('.kcm-amrbar')){ apply(0); store(0) } });
+document.addEventListener('keydown',function(e){
+  var bar=e.target.closest && e.target.closest('.kcm-amrbar'); if(!bar) return;
+  var box=boxOf(bar); if(!box) return;
+  if(e.key==='Home'){ apply(0); store(0); e.preventDefault(); return }
+  if(e.key!=='ArrowDown' && e.key!=='ArrowUp') return;
+  var h=limit(box, box.offsetHeight+(e.key==='ArrowDown'?60:-60)); apply(h); store(h); e.preventDefault();
+});
+})();</script>"""
+
+
 # ───────────── AI 자동 코딩 (문서 판독 · 환자 조건 · 용어 해석) ─────────────
 SEV_COLOR = {"삭감": "var(--bad)", "조정": "var(--warn)", "확인": "#6a91b7"}
 
@@ -321,6 +371,8 @@ def nlp_page() -> None:
     from .phase4 import parse_age
 
     layout("nlp")
+    ui.add_css(AMR_CSS)
+    ui.add_head_html(AMR_BAR_JS)
     ui.add_css(".kcm-chip{display:inline-flex;align-items:center;padding:3px 10px;border-radius:999px;font-size:12px;background:var(--a100);"
                "color:var(--a800);white-space:nowrap}.kcm-chip.off{background:var(--n200);color:var(--n700)}")
     # ── 화면 캡처 · 붙여넣기 · 끌어다 놓기 · 캡처 자동 첨부 (브라우저에서 실행 → 업로드 요청으로 서버에 전달)
@@ -830,8 +882,15 @@ window.kcmSnip=function(){
                     ui.label("보기 방식").classes("kcm-seglbl")
                     seg_group({"card": ("view_module", "카드형"), "list": ("view_list", "요약 목록")}, app.storage.user.get("ai_view", "card"),
                               set_ai_view, "눌러서 코드 후보를 카드(근거 포함) 또는 한 줄 요약 목록으로 바꿔 봅니다")
-                amr_box = ui.column().classes("kcm-card w-full gap-2 no-wrap").style("flex:none;max-height:240px;overflow:auto")
+                col_ai.classes("kcm-aicol")
+                amr_box = ui.column().classes("kcm-card kcm-amr w-full gap-2 no-wrap")
                 amr_box.set_visibility(False)
+                amr_bar = ui.element("div").classes("kcm-amrbar").props(
+                    'role="separator" aria-orientation="horizontal" tabindex="0" aria-label="내성균 약어 점검 칸 높이 조절" '
+                    'title="아래로 끌어 크기 조절 · 위아래 화살표 키 · 두 번 누르면 처음 크기"')
+                with amr_bar:
+                    ui.html("아래로 끌어 크기 조절")
+                amr_bar.set_visibility(False)
                 out = ui.column().classes("w-full gap-2 kcm-scroll").props('data-kcm-grid="nlp-codes"')
                 with out:
                     ui.html('<div class="kcm-empty"><span style="font-size:26px">✦</span>‘AI 해석 실행’을 누르면<br>KCD 코드 후보가 여기에 나타납니다.</div>')
@@ -1005,6 +1064,7 @@ window.kcmSnip=function(){
             found = amr.detect(pii.clean(box.value or ""))
             amr_box.clear()
             amr_box.set_visibility(bool(found))
+            amr_bar.set_visibility(bool(found) and st.get("amr_open", True))      # 접었을 때는 손잡이도 숨긴다
             if not found:
                 return
             tone = {"infection": "var(--color-accent)", "carrier": "var(--ok)", "unclear": "var(--warn)", "unlisted": "var(--warn)"}
