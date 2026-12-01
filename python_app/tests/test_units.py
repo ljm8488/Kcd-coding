@@ -9,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app import export, kcd_gate, kcd_sync, pii, store, terms, work  # noqa: E402
+from app import export, kcd_gate, kcd_sync, perms, pii, store, terms, work  # noqa: E402
 from app.phase8 import browse, digit_options, exact_code  # noqa: E402
 from app.search import KcdIndex  # noqa: E402
 
@@ -305,3 +305,22 @@ def test_broken_parts_never_give_partial_data(monkeypatch):
     del db.rows[("global", man["parts"][0])]
     store._kcd["data"] = None
     assert store.kcd_master(fresh=True)["rows"] == []                       # 일부만 읽은 데이터는 쓰지 않는다
+
+
+# ───────── 사용자별 메뉴 권한 ─────────
+def test_menu_permissions_only_restrict_within_role():
+    user = perms.allowed("user", None)
+    assert "search" in user and "nlp" in user and not user & {"dash", "users", "kcd", "dict"}
+    # 계정 설정으로 권한 밖 메뉴가 열리지는 않는다
+    assert "dict" not in perms.allowed("user", {"menuDeny": [], "menus": ["dict"]})
+    cut = perms.allowed("user", {"menuDeny": ["nlp", "search"]})
+    assert "nlp" not in cut and "search" not in cut and "cond" not in cut and "index" in cut
+    assert perms.allowed("sysadmin", {"menuDeny": list(perms.ALL)}) == set(perms.ALL)          # 시스템 관리자는 잠기지 않는다
+
+
+def test_menu_permissions_guard_pages():
+    menus = perms.allowed("user", {"menuDeny": ["search", "nlp"]})
+    assert not perms.can_open("/search", menus) and not perms.can_open("/nlp", menus) and perms.can_open("/index", menus)
+    assert perms.can_open("/detail", menus) and perms.can_open("/password", menus)
+    assert not perms.can_open("/detail", {"history"})
+    assert perms.first_page(menus) == "/index" and perms.first_page(set()) == ""

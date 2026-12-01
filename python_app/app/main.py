@@ -15,7 +15,7 @@ import httpx
 from nicegui import run as nrun
 from nicegui import app, ui
 
-from . import colresize, detail_view, kcd_sync, searchbox, store
+from . import colresize, detail_view, kcd_sync, perms, searchbox, store
 from .search import KcdIndex
 from .security import ROLE_LABEL, acc_status, authenticate, is_gmail, pw_key
 
@@ -43,7 +43,31 @@ def require_login(roles: tuple[str, ...] | None = None) -> bool:
     if roles and u["role"] not in roles:
         ui.label("접근 권한이 없습니다.").classes("text-red-600 p-6")
         return False
+    menus = my_menus(u)
+    path = ui.context.client.page.path
+    if not perms.can_open(path, menus):                # 사용자별 메뉴 권한 — 메뉴를 숨길 뿐 아니라 주소로 들어와도 막는다
+        home = perms.first_page(menus)
+        if path == "/search" and home:                 # 로그인 직후 첫 화면이 막혀 있으면 쓸 수 있는 화면으로
+            ui.navigate.to(home)
+            return False
+        with ui.column().classes("p-6 gap-3"):
+            ui.label("이 메뉴를 사용할 권한이 없습니다. 기관 관리자에게 문의하세요.").classes("text-red-600").style("font-weight:700")
+            if home:
+                ui.button("사용할 수 있는 화면으로 이동", on_click=lambda: ui.navigate.to(home)).props("no-caps unelevated color=primary")
+            else:
+                ui.label("지금 계정에는 사용할 수 있는 메뉴가 없습니다.").classes("text-muted")
+            ui.button("로그아웃", on_click=logout).props("no-caps flat")
+        return False
     return True
+
+
+def my_menus(u: dict) -> set[str]:
+    """이 사용자가 지금 쓸 수 있는 메뉴 — 설정을 바꾸면 다시 로그인하지 않아도 1분 안에 적용된다"""
+    if u.get("role") == "sysadmin":
+        return perms.allowed("sysadmin", None)
+    uid = str(u.get("id", "")).lower()
+    acc = next((a for a in store.accounts() if str(a.get("id", "")).lower() == uid), None)
+    return perms.allowed(u.get("role", "user"), acc)
 
 
 THEME_CSS = """
@@ -188,7 +212,7 @@ NAV = [("search", "검색 · 코드 생성", "search", "/search"),
        ("kcd", "KCD 데이터", "storage", "/kcd"),
        ("dict", "용어 사전", "spellcheck", "/dict"),
        ("kcdlist", "KCD 데이터 목록 검색", "table_view", "/kcd/list")]
-NAV_ROLES = {"dash": ("sysadmin", "orgadmin"), "users": ("sysadmin", "orgadmin"), "kcd": ("sysadmin",), "dict": ("sysadmin",)}
+NAV_ROLES = perms.ROLE_ONLY
 # 메뉴에 마우스를 올렸을 때 보여 주는 기능 안내 (메뉴 이름 아래 한두 줄)
 NAV_DESC = {
     "search": "병명 · 진단명 · 의학용어 · 약어 · 영문 · 코드를 입력하면 KCD 상병코드와 유사 용어, 연관 질환을 바로 찾아 줍니다.",
@@ -385,6 +409,8 @@ def layout(active: str) -> None:
 
                 default_groups = dict(NAV_GROUPS)
 
+                menus = my_menus(u)
+
                 def ordered_groups() -> list[tuple[str, list[str]]]:
                     """저장된 사용자별 순서 → (그룹, 메뉴) 목록. 새 메뉴나 권한 없는 메뉴는 알아서 맞춘다."""
                     gp = app.storage.user.get("nav_groups") or []
@@ -394,7 +420,7 @@ def layout(active: str) -> None:
                     for title in titles:
                         saved = [k for k in (its.get(title) or []) if k in default_groups[title]]
                         keys = saved + [k for k in default_groups[title] if k not in saved]
-                        keys = [k for k in keys if not (k in NAV_ROLES and u["role"] not in NAV_ROLES[k])]
+                        keys = [k for k in keys if k in menus]          # 권한 · 사용자별 설정에서 허용한 메뉴만
                         if "kcdlist" in keys and "kcdlist" not in saved and "index" in keys:    # 저장해 둔 순서가 있어도 새 메뉴는 ‘3권 색인 검색’ 바로 아래에
                             keys.remove("kcdlist")
                             keys.insert(keys.index("index") + 1, "kcdlist")
@@ -434,13 +460,13 @@ def layout(active: str) -> None:
                                                 with ui.element("span").classes("kcm-tile"):
                                                     ui.icon(icon).classes("text-lg")
                                                 ui.label(TITLES[key]).classes("kcm-lbl").style("white-space:nowrap")
-                                            sub = NAV_SUBS.get(key)
+                                            sub = NAV_SUBS.get(key) if NAV_SUBS.get(key) in menus else None
                                             if sub:      # 하위 메뉴 접기·펴기 — 선택은 사용자별로 기억
                                                 sub_hidden = f"sub:{key}" in (app.storage.user.get("nav_collapsed") or [])
                                                 ui.button(icon="chevron_right" if sub_hidden else "expand_more", color=None,
                                                           on_click=lambda _, k=key: toggle_sub(f"sub:{k}")).props("flat dense round size=sm").classes("kcm-subtoggle").style(
                                                     "margin-left:auto").tooltip("하위 메뉴 펴기" if sub_hidden else "하위 메뉴 숨기기").on("click.stop.prevent", lambda: None)
-                                        if sub and (f"sub:{key}" not in (app.storage.user.get("nav_collapsed") or []) or active == sub):
+                                        if sub in menus and (f"sub:{key}" not in (app.storage.user.get("nav_collapsed") or []) or active == sub):
                                             sub_icon, sub_href = NAV_INFO[sub]
                                             with ui.link(target=sub_href).classes("kcm-item kcm-sub" + (" active" if active == sub else "")) as sub_lk:
                                                 sub_lk._props["title"] = f"{TITLES[sub]}\n{NAV_DESC.get(sub, '')}"
