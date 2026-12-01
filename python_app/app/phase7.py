@@ -11,12 +11,13 @@ from .main import get_index, layout, require_login, user
 from .search import norm
 
 CSS = """
-.kcm-drow{display:grid;grid-template-columns:minmax(120px,1.1fr) minmax(0,2fr) 150px 190px;gap:10px;align-items:center;
+.kcm-drow{display:grid;grid-template-columns:minmax(120px,1.1fr) minmax(0,2fr) 150px 232px;gap:10px;align-items:center;
   padding:9px 12px;border-bottom:1px solid var(--color-divider);width:100%;box-sizing:border-box}
 .kcm-drow.head{font-size:11px;color:var(--muted);font-weight:600;background:var(--surface-2);border-radius:8px 8px 0 0}
 .kcm-drow .alt{display:inline-block;margin:2px 4px 2px 0;padding:1px 8px;border-radius:999px;font-size:12px;background:var(--a200);
   border:1px solid var(--a300);color:var(--a900)}
 .kcm-drow .miss{font-size:11px;color:var(--warn)}
+.kcm-drow .q-btn__content{flex-wrap:nowrap;white-space:nowrap}
 @media (max-width:760px){.kcm-drow{grid-template-columns:1fr}.kcm-drow.head{display:none}}
 """
 
@@ -35,13 +36,6 @@ def dict_page() -> None:
         ui.label("검색이 못 찾은 말(구어·약어·영문)을 공식 상병명이나 코드와 연결해 두면, 다음부터 모든 사용자가 바로 찾을 수 있습니다. "
                  "AI가 풀어 준 해석을 저장한 항목도 여기서 고칠 수 있습니다.").classes("text-muted").style("font-size:13px")
 
-        # ───────── 못 찾은 검색어
-        with ui.column().classes("kcm-card w-full gap-2"):
-            with ui.row().classes("items-center justify-between w-full"):
-                ui.label("못 찾은 검색어").classes("kicker")
-                ui.label("결과가 없거나 일부만 맞았던 검색어 · 많이 검색된 순").classes("text-muted").style("font-size:12px")
-            miss_box = ui.column().classes("w-full gap-0").props('data-kcm-grid="dict-missed" data-kcm-min="761"')
-
         # ───────── 등록된 용어
         with ui.column().classes("kcm-card w-full gap-2"):
             with ui.row().classes("items-center justify-between w-full"):
@@ -49,6 +43,13 @@ def dict_page() -> None:
                 ui.button("용어 추가", icon="add", on_click=lambda: edit_dialog("", [])).props("unelevated no-caps dense color=primary")
             q_inp = ui.input(placeholder="입력어·공식 명칭으로 찾기").props("dense outlined clearable").classes("w-full")
             ent_box = ui.column().classes("w-full gap-0").props('data-kcm-grid="dict-entries" data-kcm-min="761"')
+
+        # ───────── 못 찾은 검색어
+        with ui.column().classes("kcm-card w-full gap-2"):
+            with ui.row().classes("items-center justify-between w-full"):
+                ui.label("못 찾은 검색어").classes("kicker")
+                ui.label("결과가 없거나 일부만 맞았던 검색어 · 많이 검색된 순").classes("text-muted").style("font-size:12px")
+            miss_box = ui.column().classes("w-full gap-0").props('data-kcm-grid="dict-missed" data-kcm-min="761"')
 
         # ───────── 내장 사전
         with ui.column().classes("kcm-card w-full gap-2"):

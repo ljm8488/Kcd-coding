@@ -1,6 +1,6 @@
-"""8단계 — KCD 데이터 목록 보기 (검증용)
+"""8단계 — KCD 데이터 목록 검색 (검증용 · ‘조회’의 독립 메뉴)
 
-‘KCD 데이터’ 화면에서 적재해 공용 DB(global/kcdMaster)에 저장된 내용을 **그대로** 보여 주고 직접 찾아보게 한다.
+‘KCD 데이터’ 화면에서 적재해 공용 DB(store.kcd_master)에 저장된 내용을 **그대로** 보여 주고 직접 찾아보게 한다.
 용어 사전 풀이 · AI · 비슷한 말 찾기는 쓰지 않는다 — 저장된 글자에 검색어가 들어 있는 항목만 나온다.
 """
 from __future__ import annotations
@@ -12,6 +12,7 @@ from nicegui import run, ui
 from . import detail_view, kcd_gate, store
 from .main import layout, require_login
 from .search import norm
+from .searchbox import SearchBox, settled
 
 PER_PAGE = (50, 100, 200)
 FIELDS = {"all": "전체 (코드 · 한글명 · 영문명 · 동의어)", "code": "코드", "ko": "한글명", "en": "영문명"}
@@ -84,27 +85,17 @@ def kcd_list_page() -> None:
 .kcm-kt tbody tr:hover{background:var(--surface-2)}
 .kcm-kt .no{color:var(--muted);text-align:right;width:62px}.kcm-kt .cd{font-family:ui-monospace,Menlo,monospace;font-weight:700;color:var(--accent-hi);white-space:nowrap;width:96px}
 .kcm-kt .en,.kcm-kt .sy{color:var(--muted)}
-.kcm-kt .kcm-link{color:var(--accent-hi);background:none;border:0;padding:0;font:inherit;cursor:pointer;white-space:nowrap}
-.kcm-kt .kcm-link:hover{text-decoration:underline}
+.kcm-kt .kcm-3d{font:inherit;font-size:12.5px;font-weight:700}
 .kcm-ktwrap{width:100%;overflow:auto;max-height:62vh;border:1px solid var(--color-divider);border-radius:10px;background:var(--surface)}""")
 
     with ui.column().classes("w-full max-w-6xl gap-3"):
-        ui.label("KCD 데이터 목록 보기").classes("kcm-h1")
-        ui.label("‘KCD 데이터’ 화면에서 적재해 저장해 둔 내용을 그대로 보여 줍니다. 앱에 나오는 코드를 직접 찾아 확인할 때 사용하세요.") \
-            .classes("text-muted").style("font-size:13px;margin-top:-8px")
-
-        with ui.column().classes("kcm-card w-full gap-1"):
-            ui.label("기준 데이터 (공용 DB에 저장된 KCD 데이터)").classes("kicker")
-            src_lbl = ui.label("").style("font-weight:600;font-size:15px;line-height:1.5")
-            cnt_lbl = ui.label("").classes("text-muted").style("font-size:12px")
-            ui.button("저장된 데이터 다시 불러오기", icon="refresh", on_click=lambda: reload()).props("outline dense no-caps size=sm").classes("self-start")
+        ui.label("KCD 데이터 목록 검색").classes("kcm-h1")
+        ui.label("저장된 KCD 데이터에서 코드와 상병명을 직접 찾아 확인합니다.").classes("text-muted").style("font-size:13px;margin-top:-8px")
 
         with ui.column().classes("kcm-card w-full gap-2"):
             with ui.row().classes("w-full items-center gap-2"):
-                q_in = ui.input(placeholder="코드 또는 이름으로 찾기  (예: J18, J18.9, 폐렴, pneumonia)").props(
-                    "outlined dense clearable debounce=300 autofocus").classes("grow").style("min-width:240px")
-                with q_in.add_slot("prepend"):
-                    ui.icon("search")
+                SearchBox("kcdlist", "코드 또는 이름으로 찾기  (예: J18, J18.9, 폐렴, pneumonia)", lambda v: typing(v),
+                          classes="grow", autofocus=True).root.style("min-width:260px")
                 field_sel = ui.select(FIELDS, value="all", label="찾을 항목").props("outlined dense").style("min-width:230px")
                 letter_sel = ui.select({"": "전체"}, value="", label="코드 첫 글자").props("outlined dense").style("min-width:120px")
                 digit_sel = ui.select({0: "전체"}, value=0, label="자릿수").props("outlined dense").style("min-width:220px")
@@ -112,6 +103,11 @@ def kcd_list_page() -> None:
             ui.label("저장된 글자에 검색어가 그대로 들어 있는 항목만 나옵니다. 용어 사전 풀이 · AI 해석 · 비슷한 말 찾기는 사용하지 않습니다.") \
                 .classes("text-muted").style("font-size:11.5px")
             ui.label("자릿수는 알파벳을 포함하고 점(.)은 빼고 셉니다.").classes("text-muted").style("font-size:11.5px;margin-top:-6px")
+        with ui.row().classes("w-full items-center gap-2"):      # 출처는 검색 칸 아래 한 줄로
+            with ui.column().classes("gap-0 grow").style("min-width:260px"):
+                src_lbl = ui.label("").classes("text-muted").style("font-size:12px;line-height:1.5")
+                cnt_lbl = ui.label("").classes("text-muted").style("font-size:12px")
+            ui.button("다시 불러오기", icon="refresh", on_click=lambda: reload()).props("flat dense no-caps size=sm").tooltip("저장된 KCD 데이터를 다시 읽습니다")
         verify_box = ui.column().classes("w-full gap-0")
         with ui.row().classes("w-full items-center justify-between"):
             total_lbl = ui.label("").style("font-size:13px;font-weight:600")
@@ -123,7 +119,7 @@ def kcd_list_page() -> None:
 
     def head() -> None:
         r = rows()
-        src_lbl.set_text(kcd_gate.source_label(data["m"]))
+        src_lbl.set_text("출처: " + kcd_gate.source_label(data["m"]))
         cnt_lbl.set_text(f"전체 {len(r):,}건 · 한글명 {sum(1 for x in r if _cell(x, 1)):,}건 · 영문명 {sum(1 for x in r if _cell(x, 2)):,}건")
         letters = sorted({str(x[0])[:1].upper() for x in r if x and x[0]})
         letter_sel.set_options({"": "전체", **{c: c for c in letters}}, value=st["letter"] if st["letter"] in letters else "")
@@ -158,7 +154,7 @@ def kcd_list_page() -> None:
                 code = str(r[0])
                 body.append(f'<tr><td class="no">{n:,}</td><td class="cd">{_esc(code)}</td><td>{_esc(_cell(r, 1))}</td><td class="en">{_esc(_cell(r, 2))}</td>'
                             + (f'<td class="sy">{syn_html(r)}</td>' if has_syn else "")
-                            + f'<td><button type="button" class="kcm-link" data-kact="detail" data-code="{_esc(code)}">정밀 분석</button></td></tr>')
+                            + f'<td style="white-space:nowrap;width:110px;text-align:center"><button type="button" class="kcm-3d" data-kact="detail" data-code="{_esc(code)}">정밀 분석</button></td></tr>')
             ui.html('<div class="kcm-ktwrap"><table class="kcm-kt"><thead><tr><th style="text-align:right">번호</th><th>코드</th><th>한글명</th><th>영문명</th>'
                     + ("<th>동의어</th>" if has_syn else "") + "<th></th></tr></thead><tbody>" + "".join(body) + "</tbody></table></div>").classes("w-full")
 
@@ -204,8 +200,13 @@ def kcd_list_page() -> None:
             draw()
 
     ui.on("kcm_act", lambda e: detail_view.open_detail(str((e.args or {}).get("code", ""))) if (e.args or {}).get("act") == "detail" else None)
+    async def typing(value: str) -> None:
+        value = settled(value)
+        if st["q"] != value:
+            st["q"] = value
+            await apply()
+
     head()
-    q_in.on_value_change(setter("q"))
     field_sel.on_value_change(setter("field"))
     letter_sel.on_value_change(setter("letter"))
     digit_sel.on_value_change(setter("digits"))

@@ -30,6 +30,25 @@ POPUP_CSS = (
     ".kcm-dgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:12px;width:100%;align-items:start}"
     ".kcm-dline{display:grid;grid-template-columns:76px minmax(0,1fr);gap:10px;align-items:baseline;width:100%;padding:3px 4px;border-radius:6px;cursor:pointer}"
     ".kcm-dline:hover{background:var(--surface-2)}"
+    # ‘정밀 분석’ 입체 버튼 — 검색 결과(카드 · 목록)와 KCD 데이터 목록에서 같은 모양
+    ".q-btn.kcm-3d,button.kcm-3d,button.kcm-sb[data-kact=detail]{display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;cursor:pointer;"
+    "min-height:30px;padding:3px 14px!important;border-radius:8px!important;font-weight:700;color:#fff!important;text-shadow:0 1px 1px rgba(0,0,0,.4);"
+    "border:1px solid color-mix(in srgb,var(--color-accent) 65%,#000)!important;"
+    "background:linear-gradient(180deg,color-mix(in srgb,var(--color-accent) 88%,#fff) 0%,color-mix(in srgb,var(--color-accent) 82%,#000) 100%)!important;"
+    "box-shadow:inset 0 1px 0 rgba(255,255,255,.38),0 3px 0 color-mix(in srgb,var(--color-accent) 48%,#000),0 6px 10px -3px rgba(0,0,0,.45)!important;"
+    "margin-bottom:3px;transition:transform .08s,box-shadow .08s,filter .12s}"
+    ".q-btn.kcm-3d::before{box-shadow:none!important}"
+    ".q-btn.kcm-3d:hover,button.kcm-3d:hover,button.kcm-sb[data-kact=detail]:hover{filter:brightness(1.1);transform:translateY(-1px)}"
+    ".q-btn.kcm-3d:active,button.kcm-3d:active,button.kcm-sb[data-kact=detail]:active{transform:translateY(3px);"
+    "box-shadow:inset 0 1px 3px rgba(0,0,0,.35),0 0 0 color-mix(in srgb,var(--color-accent) 48%,#000)!important}"
+    ".q-btn.kcm-3d:focus-visible,button.kcm-3d:focus-visible,button.kcm-sb[data-kact=detail]:focus-visible{outline:2px solid var(--color-accent);outline-offset:3px}"
+    # 청구 가능 여부 — 코드 옆에 크게
+    ".kcm-bill{display:inline-flex;align-items:center;gap:10px;padding:8px 18px 8px 14px;border-radius:12px;border:2px solid var(--ok);"
+    "background:color-mix(in srgb,var(--ok) 18%,var(--surface));color:var(--color-text);line-height:1.3}"
+    ".kcm-bill .q-icon{font-size:30px;color:var(--ok)}"
+    ".kcm-bill b{display:block;font-size:19px;font-weight:800;letter-spacing:-.01em}"
+    ".kcm-bill small{display:block;font-size:11.5px;opacity:.8}"
+    ".kcm-bill.no{border-color:var(--warn);background:color-mix(in srgb,var(--warn) 18%,var(--surface))}.kcm-bill.no .q-icon{color:var(--warn)}"
 )
 
 
@@ -58,7 +77,15 @@ class Body:
             return
 
         with ui.column().classes("kcm-card w-full gap-1"):
-            ui.label(code).classes("text-3xl font-bold").style("color:var(--accent-hi)")
+            leaf = not fam.has_child(code)
+            with ui.row().classes("w-full items-center gap-4").style("flex-wrap:wrap"):
+                ui.label(code).classes("text-3xl font-bold").style("color:var(--accent-hi)")
+                with ui.element("div").classes("kcm-bill" + ("" if leaf else " no")).props('role="status"'):
+                    ui.icon("check_circle" if leaf else "warning")
+                    with ui.element("div"):
+                        ui.html("<b>최말단 코드 — 청구 가능</b>" if leaf else "<b>하위 세분류 필요 — 이 코드로는 청구 불가</b>")
+                        ui.html("<small>KCD 데이터에 하위 코드가 없는 것을 기준으로 판단합니다</small>" if leaf
+                                else "<small>최말단 코드까지 지정해야 청구할 수 있습니다 (아래 ‘하위 세분류’에서 선택)</small>")
             ui.label(row.ko).classes("text-lg font-semibold")
             if row.en:
                 ui.label(row.en).classes("text-sm text-muted")
@@ -67,10 +94,6 @@ class Body:
                     for s_ in row.syn:
                         ui.label("· " + s_).classes("text-sm text-muted")
             ui.label(f"출처: {kcd_gate.source_label()}").classes("text-sm").style("color:var(--ok)")
-            if fam.has_child(code):
-                ui.label("⚠ 하위 세분류가 있습니다. 최말단 코드까지 지정해야 청구할 수 있습니다.").classes("text-sm").style("color:var(--warn)")
-            else:
-                ui.label("✔ 최말단 코드 — 청구 가능").classes("text-sm").style("color:var(--ok)")
 
             def to_favs() -> None:
                 from .phase3 import add_fav
@@ -83,6 +106,11 @@ class Body:
             with ui.row().classes("gap-2 pt-2"):
                 ui.button("코드집에 담기", icon="star", on_click=to_favs).props("no-caps outline")
                 ui.button("이력에 기록", icon="history", on_click=to_hist).props("no-caps outline")
+
+        with ui.column().classes("kcm-card w-full gap-2"):
+            ui.label("AI 코딩 지침").classes("font-semibold")
+            self.ai_box = ui.column().classes("w-full gap-2")
+        self._draw_ai(gate)
 
         def code_list(title: str, sub: str, codes: list[str], empty: str) -> None:
             with ui.column().classes("kcm-card gap-1").style("min-width:0"):
@@ -132,11 +160,6 @@ class Body:
             for p in paths:
                 ui.label(p).classes("text-sm")
 
-        with ui.column().classes("kcm-card w-full gap-2"):
-            ui.label("AI 코딩 지침").classes("font-semibold")
-            self.ai_box = ui.column().classes("w-full gap-2")
-        self._draw_ai(gate)
-
     def _draw_ai(self, gate) -> None:
         code, box = self.code, self.ai_box
         state = self.ai.get(code) or {}
@@ -167,7 +190,8 @@ class Body:
         sysmsg = ("당신은 한국 병원 심사·코딩 전문가입니다. 주어진 KCD 코드에 대해 코딩 시 주의점을 한국어로 간결히 정리합니다. "
                   "형식: 1) 이 코드가 쓰이는 상황 2) 흔한 오류·삭감 사유 3) 함께/대신 고려할 코드. 각 항목 2~3줄 이내, 불확실하면 확인이 필요하다고 쓰세요.")
         try:
-            txt = await run.io_bound(gemini.generate, sysmsg, [{"text": f"코드: {code}\n명칭: {row.ko}\n영문: {row.en}"}], None, 1500)
+            # 답이 중간에 끊기지 않게 길이 한도를 넉넉히(생각하는 모델은 한도를 생각에도 쓴다), 빠른 모델부터 쓴다
+            txt = await run.io_bound(gemini.generate_race, sysmsg, [{"text": f"코드: {code}\n명칭: {row.ko}\n영문: {row.en}"}], 8192)
             self.ai[code] = {"text": gate.scrub(txt)}          # AI가 쓴 글에서 KCD 데이터에 없는 코드는 지운다
         except Exception as ex:  # noqa: BLE001
             self.ai[code] = {"error": str(ex)}
@@ -199,7 +223,7 @@ def open_detail(code: str) -> None:
         back.set_visibility(len(stack) > 1)
         trail.set_text(("… › " if len(stack) > 5 else "") + " › ".join(stack[-5:]))
         # 누른 항목은 위에서 지워졌으므로 ui.run_javascript 대신 창의 접속(client)으로 보낸다
-        holder.client.run_javascript(f"var e=document.getElementById('c{holder.id}'); if(e) e.scrollTop=0")
+        holder.client.run_javascript(f"var e=document.getElementById('{holder.html_id}'); if(e) e.scrollTop=0")
 
     def go(k: str) -> None:
         stack.append(k)

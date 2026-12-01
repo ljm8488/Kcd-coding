@@ -10,6 +10,7 @@ from nicegui import app, run, ui
 
 from . import detail_view, dictionary, gemini, kcd_gate, rules, store
 from .main import get_index, layout, require_login, save_ui_pref, user
+from .searchbox import SearchBox, settled
 from .search import norm
 
 ANATOMY = ["손가락", "발가락", "손목", "발목", "무릎", "어깨", "팔꿈치", "고관절", "대퇴골", "경골", "요골", "척추", "허리", "목", "머리",
@@ -127,8 +128,7 @@ def search_page() -> None:
             return ""
         return norm_name.get(n, "")
 
-    ui.add_css(""".kcm-search .q-field__control{height:54px}.kcm-search input{font-size:17px;font-weight:500}
-.kcm-sbar{display:flex;align-items:center;gap:8px;width:100%}.kcm-sbar .kcm-search{flex:1 1 auto;min-width:0}
+    ui.add_css(""".kcm-sbar{display:flex;align-items:center;gap:8px;width:100%}.kcm-sbar .kcm-search{flex:1 1 auto;min-width:0}
 .kcm-sbar .q-btn{height:54px}
 .kcm-hero{position:relative;overflow:hidden;padding:14px 18px 12px 22px!important;border:1px solid var(--a300);
   background:linear-gradient(120deg,var(--a100) 0%,var(--surface) 62%);box-shadow:0 14px 34px -18px rgba(44,69,93,.55),0 2px 6px -2px rgba(44,69,93,.18)}
@@ -139,11 +139,10 @@ def search_page() -> None:
 .kcm-eyebrow{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);letter-spacing:.02em}
 .kcm-eyebrow b{font-family:var(--font-heading);font-size:13px;color:var(--a800);letter-spacing:0}
 .kcm-eyebrow .dot{width:6px;height:6px;border-radius:50%;background:var(--color-accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--color-accent) 25%,transparent)}
-.kcm-hero .kcm-search .q-field__control{border-radius:14px;background:var(--surface)!important;box-shadow:0 6px 18px -10px rgba(44,69,93,.6)}
-.kcm-hero .kcm-search .q-field__control:before{border-color:var(--a400)}
-.kcm-hero .kcm-search .q-field--focused .q-field__control{box-shadow:0 0 0 4px color-mix(in srgb,var(--color-accent) 22%,transparent),0 8px 22px -10px rgba(44,69,93,.7)}
-.kcm-hero .kcm-search .q-field--focused .q-field__control:after{border-width:2px;border-color:var(--color-accent)}
-.kcm-hero .kcm-search .q-icon{color:var(--color-accent)!important;font-size:26px}
+.kcm-hero .kcm-search{height:54px;border-radius:14px;border-color:var(--a400);box-shadow:0 6px 18px -10px rgba(44,69,93,.6)}
+.kcm-hero .kcm-search:focus-within{border:2px solid var(--color-accent);box-shadow:0 0 0 4px color-mix(in srgb,var(--color-accent) 22%,transparent),0 8px 22px -10px rgba(44,69,93,.7)}
+.kcm-hero .kcm-search input{font-size:17px;font-weight:500}
+.kcm-hero .kcm-search>.q-icon{font-size:26px}
 .q-btn.kcm-aibtn{border-radius:14px;padding:0 20px;font-weight:700;color:#fff!important;border:0;
   background:linear-gradient(135deg,var(--color-accent),var(--a700))!important;box-shadow:0 8px 18px -8px var(--color-accent)}
 .q-btn.kcm-aibtn:hover{filter:brightness(1.08)}
@@ -177,27 +176,6 @@ def search_page() -> None:
 .kcm-lb-f{padding:8px 16px;font-size:12px;color:var(--muted);border-top:1px solid var(--color-divider)}
 @media (max-width:560px){.kcm-lb-p,.kcm-lb-n{width:32px;height:32px;font-size:20px}}
 """)
-    # 검색창 입력 보호 — 사용자가 방금 친 글자를 서버·재연결·화면 갱신이 예전 값으로 되돌려 써서 글자가 사라져 보이는 경우를 막는다
-    # (직접 클릭·엔터·Esc로 바뀐 값은 건드리지 않고, 한글 조합 중에도 개입하지 않는다)
-    ui.add_body_html("""<script>
-(function(){
-  if(window.__kcmGuard) return; window.__kcmGuard=1;
-  var last=null, actAt=0, composing=false, SEL='.kcm-search input';
-  function isS(el){return el&&el.matches&&el.matches(SEL);}
-  document.addEventListener('mousedown',function(){actAt=Date.now();},true);
-  document.addEventListener('keydown',function(e){ if(e.key==='Escape'||e.key==='Enter') actAt=Date.now(); },true);
-  document.addEventListener('compositionstart',function(e){ if(isS(e.target)) composing=true; },true);
-  document.addEventListener('compositionend',function(e){ if(isS(e.target)){ composing=false; last={v:e.target.value,t:Date.now()}; } },true);
-  document.addEventListener('input',function(e){ if(isS(e.target)&&!e.isComposing&&!composing) last={v:e.target.value,t:Date.now()}; },true);
-  setInterval(function(){
-    var el=document.querySelector(SEL);
-    if(!el||!last||composing||document.activeElement!==el) return;
-    var now=Date.now();
-    if(now-last.t>3000||now-actAt<3000){ if(now-actAt<3000) last=null; return; }
-    if(el.value!==last.v){ el.value=last.v; el.dispatchEvent(new Event('input',{bubbles:true})); }
-  },100);
-})();
-</script>""")
     ui.add_body_html("""<script>
 (function(){
   if(window.__kcmLB) return; window.__kcmLB=1;
@@ -245,10 +223,8 @@ def search_page() -> None:
                 ui.label(f"KCD 상병 {len(idx):,}건 · 한글 · 영문 · 약어 · 코드")
             # ── 1줄: 검색창 · AI · 옵션
             with ui.element("div").classes("kcm-sbar"):
-                box = ui.input(placeholder="질병명 · 진단명 · 의학용어 · 약어 · 코드  (예: 위암, HTN, appendicitis, J18)").props(
-                    "outlined dense clearable autofocus debounce=220").classes("kcm-search")   # 칠 때마다 보내지 않고 잠깐 멈출 때 한 번만 → 서버가 예전 글자를 되돌려 쓰는 현상 방지
-                with box.add_slot("prepend"):
-                    ui.icon("search")
+                box = SearchBox("search", "질병명 · 진단명 · 의학용어 · 약어 · 코드  (예: 위암, HTN, appendicitis, J18)",
+                                lambda v: on_typing(v), classes="kcm-search", autofocus=True)
                 ui.button("AI 해석", icon="auto_awesome", on_click=lambda: run_ai()).props("no-caps unelevated color=None").classes("kcm-aibtn").tooltip(
                     "색인에서 못 찾을 때 AI가 용어를 해석하고 코드를 제안합니다")
                 with ui.button(icon="tune").props("outline round dense").classes("kcm-optbtn").tooltip("검색 옵션"):
@@ -653,7 +629,7 @@ def search_page() -> None:
                 ], rows=rows, row_key="code", pagination=25).classes("w-full")
                 t.add_slot("body-cell-act", r'''
                     <q-td :props="props"><div class="kcm-actcell">
-                      <q-btn flat dense size="sm" no-caps label="정밀 분석" @click="() => $parent.$emit('detail', props.row)" />
+                      <q-btn unelevated dense size="sm" no-caps class="kcm-3d q-mr-xs" label="정밀 분석" @click="() => $parent.$emit('detail', props.row)" />
                       <q-btn flat dense size="sm" icon="star" @click="() => $parent.$emit('fav', props.row)"><q-tooltip>코드집에 담기</q-tooltip></q-btn>
                       <q-btn flat dense size="sm" icon="history" @click="() => $parent.$emit('hist', props.row)"><q-tooltip>이력에 기록</q-tooltip></q-btn>
                     </div></q-td>''')
@@ -926,16 +902,20 @@ def search_page() -> None:
             render_ai()
 
         async def set_query(q: str) -> None:
-            box.set_value(q)
+            box.set(q)
             tabs.set_value("res")
             await do_search(True)
 
         async def reset_search() -> None:
-            box.set_value("")
+            box.set("")
             await do_search()
 
         async def do_search(now: bool = False) -> None:
             q = (box.value or "").strip()
+            if not now:                     # 치는 중: 조합 중인 낱자는 빼고, 띄어쓰기만 더해져 검색어가 같으면 다시 그리지 않는다
+                q = settled(q)
+                if q == st.get("orig", ""):
+                    return
             st["rid"] = rid = st.get("rid", 0) + 1     # 겹쳐 실행된 이전 검색이 나중에 끝나도 화면을 덮어쓰지 않게
             q2, note = q, ""
             lex = DEPT_LEX.get(cond["dept"])
@@ -1016,17 +996,12 @@ def search_page() -> None:
         async def on_enter() -> None:
             await asyncio.sleep(0.3)        # 입력창이 마지막 글자를 서버로 보낼 시간
             await do_search(True)
-        box.on("keydown.enter", on_enter)
-        async def on_typing(e) -> None:
-            """글자를 칠 때마다 (잠깐 멈추면) 바로 검색 — 엔터 없이 실시간으로 결과가 바뀐다"""
-            if not st["auto"]:
-                return
-            st["typing"] = tid = st.get("typing", 0) + 1
-            await asyncio.sleep(0.05)
-            if st["typing"] != tid:           # 그 사이 더 쳤으면 마지막 글자 기준으로만 검색
-                return
-            await do_search()
-        box.on_value_change(on_typing)
+        box.el.on("keydown.enter", on_enter)
+
+        async def on_typing(_value: str = "") -> None:
+            """글자를 칠 때마다 (잠깐 멈추면) 바로 검색 — 엔터 없이, 한글 조합 중에도 결과가 바뀐다"""
+            if st["auto"] or not (box.value or "").strip():
+                await do_search()
         sex.on_value_change(lambda _: revalidate())
         age.on("update:model-value", revalidate, throttle=0.4)
         render_results()

@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import html
 import math
+import re
 import time
 import uuid
 
@@ -13,6 +14,7 @@ from nicegui import app, run, ui
 from . import detail_view, export, gemini, kcd_gate, pii, store, terms, work
 from .main import get_index, layout, require_login, save_ui_pref, user
 from .search import norm
+from .searchbox import SearchBox, settled
 
 # 첨부 파일 미리보기용 임시 보관 (메모리, 2시간) — 추측할 수 없는 토큰 주소로만 열린다
 _TMP: dict = {}
@@ -197,7 +199,7 @@ def index_page() -> None:
         with ui.column().classes("kcm-card w-full gap-2"):
             ui.label("선도어 (MAIN TERM)").classes("kicker")
             with ui.row().classes("items-center gap-3 w-full no-wrap"):
-                q = ui.input(placeholder="선도어 찾기 — 예: 골절, 폐렴, 당뇨").props("outlined dense clearable").classes("w-72")
+                SearchBox("lead", "선도어 찾기 — 예: 골절, 폐렴, 당뇨", lambda v: on_typing(v), classes="w-72")
                 cnt = ui.label("").classes("text-muted").style("font-size:12px")
             chips = ui.row().classes("w-full gap-2").style("max-height:190px;overflow:auto")
         detail = ui.column().classes("kcm-card w-full gap-2")
@@ -243,10 +245,52 @@ def index_page() -> None:
                     ui.label("세부 수식어가 없습니다.").classes("text-muted")
             refresh()
 
+        typed = {"v": ""}                       # 지금 입력창에 보이는 글자 (한글 조합 중인 글자까지)
+
+        def matches() -> list:
+            """입력한 글자에 맞는 선도어 — 똑같은 것, 앞이 같은 것, 포함하는 것, 동의어 · 코드 순"""
+            word = norm(settled(typed["v"]))                                # 조합 중인 낱자(고혈ㅇ)는 빼고 찾는다
+            if not word:
+                return list(trees)
+            ranked = []
+            for i, t in enumerate(trees):
+                term = norm(t.get("term", ""))
+                others = [norm(gate.resolve(t.get("code", "")))] + [norm(x) for x in (t.get("syn") or [])]
+                if term == word:
+                    level = 0
+                elif term.startswith(word):
+                    level = 1
+                elif word in term:
+                    level = 2
+                elif any(word in k for k in others):
+                    level = 3
+                else:
+                    continue
+                ranked.append((level, i, t))
+            return [t for _, _, t in sorted(ranked, key=lambda x: x[:2])]
+
+        def on_typing(value: str) -> None:
+            """글자를 치는 동안 선도어 목록과 아래 결과를 함께 바꾼다"""
+            if value == typed["v"]:
+                return
+            typed["v"] = value
+            hits = matches()
+            if not value.strip():
+                refresh()
+            elif not hits:
+                cur["t"] = None
+                refresh()
+                detail.clear()
+                with detail:
+                    ui.label(f"‘{value.strip()}’에 맞는 선도어가 없습니다.").classes("text-muted")
+            elif cur["t"] is not hits[0]:
+                show(hits[0])                    # show 가 선도어 목록도 다시 그린다
+            else:
+                refresh()
+
         def refresh() -> None:
-            s = norm(q.value or "")
             chips.clear()
-            hits = [t for t in trees if not s or any(s in k for k in [norm(t.get("term", "")), norm(gate.resolve(t.get("code", "")))] + [norm(x) for x in (t.get("syn") or [])])]
+            hits = matches()
             cnt.set_text(f"선도어 {len(hits)}개")
             with chips:
                 for t in hits[:300]:
@@ -255,7 +299,6 @@ def index_page() -> None:
                 if not hits:
                     ui.label("결과 없음").classes("text-muted text-sm")
 
-        q.on("update:model-value", refresh, throttle=0.2)
         refresh()
         if trees:
             show(trees[0])

@@ -16,7 +16,7 @@ CSS = """
 .q-table td .q-btn__content{white-space:nowrap}
 .kcm-actcell{display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:0 2px;min-width:68px}
 .q-table__middle{container-type:inline-size}
-@container (min-width:860px){.kcm-actcell{min-width:146px;flex-wrap:nowrap}table[data-kcm-fixed] .kcm-actcell{min-width:0;flex-wrap:wrap}}
+@container (min-width:860px){.kcm-actcell{min-width:172px;flex-wrap:nowrap}table[data-kcm-fixed] .kcm-actcell{min-width:0;flex-wrap:wrap}}
 .kcm-kt td{overflow-wrap:break-word;word-break:keep-all}
 table[data-kcm-fixed] th,table[data-kcm-fixed] td{white-space:normal!important;overflow-wrap:anywhere;min-width:0!important}
 table[data-kcm-cols]:not(.kcm-kt) thead th{position:relative}

@@ -139,7 +139,7 @@ def users_page() -> None:
         """이 기관의 사용자만 아래 목록에 보여 준다"""
         flt["org"] = o["id"]
         render_list()
-        ui.run_javascript(f"document.getElementById('c{list_box.id}').scrollIntoView({{behavior:'smooth',block:'start'}})")
+        ui.run_javascript(f"document.getElementById('{list_box.html_id}').scrollIntoView({{behavior:'smooth',block:'start'}})")
 
     def render_org_rows() -> None:
         box = refs["rows"]

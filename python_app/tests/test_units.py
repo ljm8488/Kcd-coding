@@ -1,5 +1,6 @@
 """순수 기능 단위 테스트 (네트워크·DB 없이 실행) — python_app 폴더에서:  python -m pytest tests -q"""
 import io
+import json
 import sys
 import time
 import zipfile
@@ -8,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from app import export, kcd_gate, kcd_sync, pii, terms, work  # noqa: E402
+from app import export, kcd_gate, kcd_sync, pii, store, terms, work  # noqa: E402
 from app.phase8 import browse, digit_options, exact_code  # noqa: E402
 from app.search import KcdIndex  # noqa: E402
 
@@ -210,3 +211,97 @@ def test_search_sequela_ranked_late_and_long_input_fast():
     t = time.time()
     ix.search("가" * 500)
     assert time.time() - t < 1.0
+
+
+# ───────── KCD 나눠 저장 · 전환 (가짜 DB) ─────────
+class _FakeDB:
+    def __init__(self, legacy):
+        self.rows = {("global", "kcdMaster"): legacy}
+        self.fail_on = None            # 이 글자가 들어간 key 를 쓰면 실패
+        self.corrupt = None            # 이 글자가 들어간 key 를 읽으면 내용이 달라짐
+        self.down = False
+
+    def write(self, scope, key, data, by=""):
+        if self.down or (self.fail_on and self.fail_on in key):
+            raise RuntimeError("write failed")
+        self.rows[(scope, key)] = json.loads(json.dumps(data))
+
+    def read(self, scope, key):
+        if self.down:
+            raise RuntimeError("down")
+        got = json.loads(json.dumps(self.rows.get((scope, key))))
+        if got and self.corrupt and self.corrupt in key:
+            got["rows"] = got["rows"][:-1]
+        return got
+
+
+def _use(monkeypatch, db):
+    def fetch(scope, key, default):
+        val = db.read(scope, key)
+        val = default if val is None else val
+        store._cache[(scope, key)] = (time.time(), val)
+        return val
+    monkeypatch.setattr(store, "configured", lambda: True)
+    monkeypatch.setattr(store, "_write", db.write)
+    monkeypatch.setattr(store, "_read_row", db.read)
+    monkeypatch.setattr(store, "_fetch", fetch)
+    monkeypatch.setattr(store, "_cache", {})
+    monkeypatch.setattr(store, "_fail", {})
+    monkeypatch.setattr(store, "_kcd", {"data": None})
+
+
+def _big(tag, n=300):
+    return {"name": tag, "at": "2026-12-01 10:00", "rows": [[f"A{i:02d}.{i % 10}", f"{tag} 병명 {i}", "name", "", {"b": 1, "a": 2}] for i in range(n)]}
+
+
+def test_split_rows_respects_size():
+    parts = store.split_rows(_big("x")["rows"], 2000)
+    assert len(parts) > 3 and sum(len(p) for p in parts) == 300
+    assert all(len(json.dumps(p, ensure_ascii=False).encode()) <= 2100 for p in parts)
+
+
+def test_split_save_switches_only_after_verification(monkeypatch):
+    legacy = _big("예전", 50)
+    db = _FakeDB(legacy)
+    _use(monkeypatch, db)
+    monkeypatch.setattr(store, "PART_BYTES", 2000)
+    monkeypatch.setattr(store, "split_rows", lambda rows, limit=2000, _f=store.split_rows: _f(rows, 2000))
+    assert store.kcd_master()["name"] == "예전"
+    for attr, val in (("fail_on", ".002"), ("corrupt", ".001")):          # 저장 실패 · 읽은 내용이 다름 → 전환하지 않는다
+        setattr(db, attr, val)
+        try:
+            store.save_kcd_master(_big("새"), "t")
+            raise AssertionError("실패해야 한다")
+        except RuntimeError:
+            pass
+        setattr(db, attr, None)
+        assert ("global", store.MANIFEST) not in db.rows and store.kcd_master(fresh=True)["name"] == "예전"
+    man = store.save_kcd_master(_big("새"), "t")
+    assert len(man["parts"]) > 3 and db.rows[("global", "kcdMaster")] == legacy      # 예전 줄은 그대로
+    store._kcd["data"] = None                                              # 다른 서버처럼 처음부터 읽기
+    got = store.kcd_master(fresh=True)
+    assert got["name"] == "새" and got["rows"] == _big("새")["rows"] and got["ver"] == man["ver"]
+    second = store.save_kcd_master(_big("더새"), "t")
+    assert store.rollback_kcd_master("t")["ver"] == man["ver"] and store.kcd_master(fresh=True)["name"] == "새"
+    assert second["ver"] != man["ver"]
+
+
+def test_rollback_to_legacy_and_outage_keeps_last_data(monkeypatch):
+    db = _FakeDB(_big("예전", 50))
+    _use(monkeypatch, db)
+    store.save_kcd_master(_big("새"), "t")
+    assert store.kcd_master(fresh=True)["name"] == "새"
+    db.down = True
+    assert store.kcd_master(fresh=True)["name"] == "새"                     # DB가 끊겨도 쓰던 데이터를 유지
+    db.down = False
+    store._fail.clear()
+    assert store.rollback_kcd_master("t")["off"] and store.kcd_master(fresh=True)["name"] == "예전"
+
+
+def test_broken_parts_never_give_partial_data(monkeypatch):
+    db = _FakeDB(_big("예전", 50))
+    _use(monkeypatch, db)
+    man = store.save_kcd_master(_big("새"), "t")
+    del db.rows[("global", man["parts"][0])]
+    store._kcd["data"] = None
+    assert store.kcd_master(fresh=True)["rows"] == []                       # 일부만 읽은 데이터는 쓰지 않는다

@@ -15,7 +15,7 @@ import httpx
 from nicegui import run as nrun
 from nicegui import app, ui
 
-from . import colresize, detail_view, kcd_sync, store
+from . import colresize, detail_view, kcd_sync, searchbox, store
 from .search import KcdIndex
 from .security import ROLE_LABEL, acc_status, authenticate, is_gmail, pw_key
 
@@ -24,7 +24,7 @@ _index: dict = {"at": None, "idx": None}
 
 def get_index(fresh: bool = False) -> KcdIndex:
     m = store.kcd_master(fresh)
-    key = (m.get("at"), len(m.get("rows", [])))
+    key = (m.get("ver"), m.get("name"), m.get("at"), len(m.get("rows", [])))
     if fresh or _index["at"] != key or _index["idx"] is None:
         _index["idx"] = KcdIndex(m.get("rows", []))
         _index["at"] = key
@@ -187,7 +187,7 @@ NAV = [("search", "검색 · 코드 생성", "search", "/search"),
        ("users", "사용자 관리", "group", "/users"),
        ("kcd", "KCD 데이터", "storage", "/kcd"),
        ("dict", "용어 사전", "spellcheck", "/dict"),
-       ("kcdlist", "KCD 데이터 목록", "table_view", "/kcd/list")]
+       ("kcdlist", "KCD 데이터 목록 검색", "table_view", "/kcd/list")]
 NAV_ROLES = {"dash": ("sysadmin", "orgadmin"), "users": ("sysadmin", "orgadmin"), "kcd": ("sysadmin",), "dict": ("sysadmin",)}
 # 메뉴에 마우스를 올렸을 때 보여 주는 기능 안내 (메뉴 이름 아래 한두 줄)
 NAV_DESC = {
@@ -207,8 +207,8 @@ TITLES = {k: t for k, t, _, _ in NAV}
 TITLES["password"] = "비밀번호 변경"
 NAV_INFO = {k: (icon, href) for k, _, icon, href in NAV}
 # 하위 메뉴 — 상위 메뉴 바로 아래에 들여 보여 준다
-NAV_SUBS = {"search": "cond", "kcd": "kcdlist"}
-NAV_GROUPS = [("조회", ["search", "index", "nlp", "kcdlist"]), ("내 작업", ["history", "favs"]), ("관리", ["dash", "users", "kcd", "dict"])]
+NAV_SUBS = {"search": "cond"}
+NAV_GROUPS = [("조회", ["search", "index", "kcdlist", "nlp"]), ("내 작업", ["history", "favs"]), ("관리", ["dash", "users", "kcd", "dict"])]
 SCOPE_SHORT = {"sysadmin": "시스템 전체 관리", "orgadmin": "소속 기관 관리", "user": "시스템 사용"}
 
 
@@ -270,6 +270,8 @@ if(!b)return;emitEvent('kcm_act',{act:b.dataset.kact,code:b.dataset.code});});</
     ui.add_css(THEME_CSS)
     ui.add_css(colresize.CSS)                                  # 표 · 목록: 폭 맞춤 · 줄바꿈 · 열 넓이 조절
     ui.add_css(detail_view.POPUP_CSS)                          # 팝업 창 (정밀 분석 · 인쇄)
+    ui.add_css(searchbox.CSS)                                  # 검색창 (치는 동안 바로 검색)
+    ui.add_body_html(f"<script>{searchbox.JS}</script>")
     ui.add_body_html(f"<script>{colresize.JS}</script>")
     app.storage.user.setdefault("zoom", 100)
     z0 = int(app.storage.user["zoom"])
@@ -393,8 +395,9 @@ def layout(active: str) -> None:
                         saved = [k for k in (its.get(title) or []) if k in default_groups[title]]
                         keys = saved + [k for k in default_groups[title] if k not in saved]
                         keys = [k for k in keys if not (k in NAV_ROLES and u["role"] not in NAV_ROLES[k])]
-                        if u["role"] in NAV_ROLES["kcd"]:      # 관리자에게는 ‘KCD 데이터’의 하위 메뉴로 보여 준다
-                            keys = [k for k in keys if k != "kcdlist"]
+                        if "kcdlist" in keys and "kcdlist" not in saved and "index" in keys:    # 저장해 둔 순서가 있어도 새 메뉴는 ‘3권 색인 검색’ 바로 아래에
+                            keys.remove("kcdlist")
+                            keys.insert(keys.index("index") + 1, "kcdlist")
                         if keys:
                             out.append((title, keys))
                     return out
@@ -947,8 +950,8 @@ def kcd_page() -> None:
                         prog_txt.set_text("")
                         sync_msg.set_text("교체를 취소했습니다. 저장된 데이터는 그대로입니다.")
                         return
-                    prog_txt.set_text("저장하는 중…")
-                    await nrun.io_bound(store.put, "global", "kcdMaster", data, user()["id"])
+                    prog_txt.set_text("나눠서 저장하고 확인하는 중… (1~2분 걸릴 수 있습니다)")
+                    await nrun.io_bound(store.save_kcd_master, data, user()["id"])
                     get_index(fresh=True)
                     prog.set_value(1)
                     prog_txt.set_text("")
@@ -981,7 +984,8 @@ def kcd_page() -> None:
                     raw = await f.read() if f else e.content.read()
                     rows = _parse_kcd(name, raw)
                     if merge_en.value and (store.kcd_master(fresh=True).get("rows") or []):
-                        cur = store.kcd_master(fresh=True)
+                        got = store.kcd_master(fresh=True)
+                        cur = {**got, "rows": [list(r) for r in got["rows"]]}      # 쓰는 중인 데이터는 직접 고치지 않는다
                         eng = {r[0].replace(".", "").upper(): r[2] for r in rows if len(r) > 2 and r[2]}
                         if not eng:
                             raise ValueError("이 파일에는 영문명 열이 없습니다. 머리글에 ‘영문명’(English)이 있는 파일을 올리세요.")
@@ -995,7 +999,8 @@ def kcd_page() -> None:
                                     r[2] = en
                                     n += 1
                         cur.update({"at": dt.datetime.now().strftime("%Y-%m-%d %H:%M"), "by": user()["id"], "en_source": name})
-                        store.put("global", "kcdMaster", cur, by=user()["id"])
+                        status.set_text("저장하고 확인하는 중…")
+                        await nrun.io_bound(store.save_kcd_master, cur, user()["id"])
                         get_index(fresh=True)
                         status.set_text(f"영문명 {n:,}건을 보탰습니다 (파일의 영문명 {len(eng):,}건 중)")
                         ui.notify(f"영문명 {n:,}건을 적용했습니다.", type="positive")
@@ -1003,7 +1008,8 @@ def kcd_page() -> None:
                         return
                     data = {"name": name, "at": dt.datetime.now().strftime("%Y-%m-%d %H:%M"),
                             "by": user()["id"], "rows": rows}
-                    store.put("global", "kcdMaster", data, by=user()["id"])
+                    status.set_text("저장하고 확인하는 중…")
+                    await nrun.io_bound(store.save_kcd_master, data, user()["id"])
                     get_index(fresh=True)
                     status.set_text(f"적재 완료 — {len(rows):,}건")
                     ui.notify(f"KCD {len(rows):,}건을 적재했습니다.", type="positive")
