@@ -460,3 +460,11 @@ def test_ai_guide_cache_expires_and_is_bounded(monkeypatch):
         dv.ai_cache_put((str(i),), {"text": "x"})
     assert len(dv._ai_cache) == 3 and dv.ai_cache_get(("5",))
     dv._ai_cache.clear()
+
+
+def test_er_province_search_matches_short_names():
+    from app.phase9 import SIDO_OPTIONS
+    assert list(SIDO_OPTIONS) == er.SIDO                                   # API에 보내는 값은 정식 이름 그대로
+    for typed in ["서울", "부산", "대구", "인천", "광주", "대전", "울산", "세종", "경기", "강원", "충북", "충남", "전북", "전남", "경북", "경남", "제주"]:
+        assert [v for v, label in SIDO_OPTIONS.items() if typed in label], typed
+    assert [v for v, label in SIDO_OPTIONS.items() if "충남" in label] == ["충청남도"]

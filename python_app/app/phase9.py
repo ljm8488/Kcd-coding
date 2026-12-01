@@ -21,7 +21,7 @@ _CSS = """.kcm-er-warn{border:2px solid var(--bad);border-radius:10px;padding:12
 .kcm-er{width:100%;border-collapse:collapse;font-size:14px}
 .kcm-er th{text-align:left;font-size:12.5px;color:var(--muted);padding:9px 10px;border-bottom:1px solid var(--color-divider);background:var(--surface-2)}
 .kcm-er td{padding:9px 10px;border-bottom:1px solid var(--color-divider);vertical-align:top;line-height:1.45}
-.kcm-er .nm{font-weight:700}
+.kcm-er td.nm{font-weight:700;font-size:18px;line-height:1.4}
 .kcm-er .n{font-size:17px;font-weight:700;font-variant-numeric:tabular-nums}
 .kcm-er .zero{color:var(--bad)}.kcm-er .none{color:var(--muted);font-size:12.5px;font-weight:400}
 .kcm-er .old{color:var(--warn);font-weight:700}
@@ -37,37 +37,53 @@ _CSS = """.kcm-er-warn{border:2px solid var(--bad);border-radius:10px;padding:12
 .kcm-er-dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin:0 5px 0 12px;vertical-align:-1px}
 .kcm-er-pin{font:inherit;font-size:12px;margin-top:4px;padding:2px 10px;border:1px solid var(--color-accent);border-radius:6px;background:transparent;color:var(--color-accent);cursor:pointer}
 @media (max-width:700px){.kcm-ermap{height:340px}}
-@media (max-width:700px){
- .kcm-er,.kcm-er tbody{display:block!important;width:100%!important}
- .kcm-er thead,.kcm-er colgroup{display:none!important}
- .kcm-er tr{display:grid;grid-template-columns:1fr 1fr;gap:2px 12px;padding:10px 12px;border-bottom:2px solid var(--color-divider)}
- .kcm-er td{display:block;width:auto!important;min-width:0;border:0;padding:4px 0}
- .kcm-er td::before{content:attr(data-l);display:block;font-size:12px;color:var(--muted);font-weight:400}
- .kcm-er td.nm,.kcm-er td.wide{grid-column:1/-1}
- .kcm-er td.nm::before{content:none}
-}
 .kcm-er tr.sel{background:var(--surface-2);box-shadow:inset 4px 0 0 var(--color-accent)}
 .kcm-er-split{display:flex;flex-direction:column;gap:12px;width:100%}
 .kcm-er-split>.kcm-er-mappane{order:-1;min-width:0}
 .kcm-er-bigonly{display:none!important}
+.kcm-er-bar{display:none}
 .kcm-er-mappane.big{position:fixed!important;inset:0;z-index:7000;background:var(--surface);padding:10px 14px;box-sizing:border-box;display:flex;flex-direction:column;flex-wrap:nowrap}
 .kcm-er-mappane.big .kcm-er-bigonly.on{display:block!important}
 .kcm-er-mappane.big .kcm-ermap{flex:1 1 0;height:auto!important;min-height:0}
 /* 넓은 화면: 목록은 왼쪽, 지도는 오른쪽 — 목록은 안에서 스크롤하고, 병원마다 카드로 보여 준다 */
 @media (min-width:1100px){
- .kcm-er-split:not(.nomap){display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);align-items:stretch;height:max(560px,calc(100vh - 130px))}
- .kcm-er-split:not(.nomap)>.kcm-er-mappane{order:0;grid-column:2;grid-row:1;height:100%;min-height:0;flex-wrap:nowrap}
- .kcm-er-split:not(.nomap)>.kcm-erwrap{grid-column:1;grid-row:1;height:100%;min-height:0;overflow-y:auto;overflow-x:hidden;box-sizing:border-box}
+ .kcm-er-split:not(.nomap){display:grid;grid-template-columns:minmax(320px,var(--kcm-er-left,42%)) 14px minmax(360px,1fr);column-gap:2px;align-items:stretch;height:max(560px,calc(100vh - 130px))}
+ .kcm-er-split:not(.nomap)>.kcm-er-bar{display:flex;grid-column:2;grid-row:1;align-items:center;justify-content:center;cursor:col-resize;touch-action:none;user-select:none;border-radius:7px}
+ .kcm-er-split:not(.nomap)>.kcm-er-bar::before{content:"";width:5px;height:64px;border-radius:3px;background:color-mix(in srgb,var(--muted) 55%,transparent)}
+ .kcm-er-split:not(.nomap)>.kcm-er-bar:hover::before,.kcm-er-split:not(.nomap)>.kcm-er-bar:focus-visible::before,.kcm-er-split>.kcm-er-bar.drag::before{background:var(--color-accent);height:110px}
+ .kcm-er-split:not(.nomap)>.kcm-er-mappane{order:0;grid-column:3;grid-row:1;height:100%;min-height:0;flex-wrap:nowrap}
+ .kcm-er-split:not(.nomap)>.kcm-erwrap{grid-column:1;grid-row:1;height:100%;min-height:0;overflow-y:auto;overflow-x:hidden;box-sizing:border-box;container-type:inline-size}
  .kcm-er-split:not(.nomap) .kcm-ermap{flex:1 1 0;height:auto!important;min-height:300px}
- .kcm-er-split:not(.nomap) .kcm-er,.kcm-er-split:not(.nomap) .kcm-er tbody{display:block!important;width:100%!important}
- .kcm-er-split:not(.nomap) .kcm-er thead,.kcm-er-split:not(.nomap) .kcm-er colgroup{display:none!important}
- .kcm-er-split:not(.nomap) .kcm-er tr{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px 8px;padding:10px 12px;border-bottom:2px solid var(--color-divider)}
- .kcm-er-split:not(.nomap) .kcm-er td{display:block;order:1;width:auto!important;min-width:0;border:0;padding:3px 0}
- .kcm-er-split:not(.nomap) .kcm-er td::before{content:attr(data-l);display:block;font-size:11.5px;color:var(--muted);font-weight:400;line-height:1.35}
- .kcm-er-split:not(.nomap) .kcm-er td.nm{order:0;grid-column:1/-1}
- .kcm-er-split:not(.nomap) .kcm-er td.nm::before{content:none}
- .kcm-er-split:not(.nomap) .kcm-er td.wide{order:0;grid-column:span 2}
 }"""
+
+
+def _card_css(p: str) -> str:
+    """병원 카드 모양 — 이름 / [지도에서 보기 · 대표전화 · 입력 시각] 한 줄 / 병상 박스. p 는 적용할 범위"""
+    box = "border:1px solid color-mix(in srgb,var(--muted) 45%,transparent);border-radius:8px;background:var(--surface-2)"
+    return "".join(f"{p} {sel}{{{body}}}" for sel, body in [
+        (".kcm-er,P .kcm-er tbody", "display:block!important;width:100%!important"),
+        (".kcm-er thead,P .kcm-er colgroup", "display:none!important"),
+        (".kcm-er tr", "display:flex;flex-wrap:wrap;align-items:center;column-gap:6px;row-gap:5px;padding:8px 10px;border-bottom:2px solid var(--color-divider)"),
+        (".kcm-er tr::after", 'content:"";order:2;flex:0 0 100%;height:0;margin-top:-5px'),     # 병상 박스는 새 줄에서
+        (".kcm-er td", "display:block;width:auto!important;min-width:0;border:0;padding:0"),
+        (".kcm-er td.nm", "display:contents"),
+        (".kcm-er td.nm .nmtxt", "order:0;flex:0 0 100%;line-height:1.35"),
+        (".kcm-er td.nm br", "display:none"),
+        (".kcm-er td.nm .kcm-er-pin", "order:1;margin:0 6px 0 0;line-height:1.5"),
+        (".kcm-er td.wide", "order:1;flex:0 0 auto;margin-right:3px;font-size:13px;line-height:1.5"),
+        (".kcm-er td.wide br", "display:none"),
+        (".kcm-er td.wide::before", "content:attr(data-l);margin-right:5px;font-size:11.5px;color:var(--muted)"),
+        (".kcm-er td.bed", f"order:3;flex:1 1 0;position:relative;align-self:stretch;min-height:46px;padding:4px 8px;{box}"),
+        (".kcm-er td.bed::before", "content:attr(data-l);display:block;font-size:11px;line-height:1.3;color:var(--muted);word-break:keep-all"),
+        (".kcm-er td.bed .kcm-er-ic", "display:block;position:absolute;right:6px;bottom:4px;font-size:20px;color:var(--color-accent);opacity:.85;pointer-events:none"),
+    ]).replace(",P ", f",{p} ")
+
+
+_WIDE = ".kcm-er-split:not(.nomap)"
+_NARROW_BEDS = " .kcm-er td.bed{flex:1 1 calc(50% - 6px)}"          # 폭이 좁으면 병상 박스를 두 칸씩
+_CSS += (".kcm-er-ic{display:none}"
+         "@media (max-width:700px){" + _card_css("body") + "body" + _NARROW_BEDS + "}"
+         "@media (min-width:1100px){" + _card_css(_WIDE) + "@container (max-width:440px){" + _WIDE + _NARROW_BEDS + "}}")
 
 
 def _bed(v: int | None) -> str:
@@ -82,7 +98,7 @@ def _entered(at, now) -> str:
         return '<span class="old">입력 시각 확인 불가</span>'
     ago = f"{mins}분 전" if mins < 60 else (f"{mins // 60}시간 전" if mins < 1440 else f"{mins // 1440}일 전")
     mark = f'<span class="old">{ago} · 오래된 정보</span>' if mins >= er.OLD_MIN else html.escape(ago)
-    return f'{at:%m-%d %H:%M}<br>{mark}'
+    return f'{at:%m-%d %H:%M}<br> {mark}'          # 카드에서는 줄바꿈을 숨겨 한 줄로 이어지므로 빈칸을 둔다
 
 
 def _tel(tel: str) -> str:
@@ -93,12 +109,45 @@ def _tel(tel: str) -> str:
     return f'<a href="tel:{re.sub(r"[^0-9]", "", tel)}">{html.escape(tel)}</a>'
 
 
+# 병상 박스의 그림 (Material Icons) — 항목을 구분하는 장식일 뿐, 상태를 뜻하지 않는다
+BED_ICON = {"hvec": "emergency", "hvoc": "content_cut", "hvicc": "monitor_heart", "hvgc": "hotel"}
+# 시 · 도는 입력해서 찾는다. 줄인 이름이 정식 이름 속에 이어지지 않는 곳은 목록에 줄인 이름을 함께 보여 줘야 찾아진다.
+SIDO_SHORT = {"충청북도": "충북", "충청남도": "충남", "전라남도": "전남", "경상북도": "경북", "경상남도": "경남"}
+SIDO_OPTIONS = {s: f"{s} ({SIDO_SHORT[s]})" if s in SIDO_SHORT else s for s in er.SIDO}
+# Quasar는 한글 조합 중에는 걸러 주지 않아 직접 거른다. 첫 항목을 골라 둬서 Enter로 바로 선택되게 한다.
+_SIDO_JS = """<script>if(!window.__kcmErSido){window.__kcmErSido=1;document.addEventListener('input',function(e){
+var box=e.target.closest&&e.target.closest('.kcm-er-sido');if(!box)return;var m=box.className.match(/kcm-nid-(\\d+)/);if(!m)return;
+var el=window.getElement(Number(m[1])),q=el&&el.$refs&&el.$refs.qRef;if(!q)return;var v=e.target.value;
+if(e.isComposing)q.filter(v);
+clearTimeout(window.__kcmErSidoT);window.__kcmErSidoT=setTimeout(function(){var d=el.$data;
+if(v&&d.filteredOptions.length<d.initialOptions.length){q.setOptionIndex(-1);q.moveOptionSelection(1,true);}else{q.setOptionIndex(-1);}},120);
+},true);}</script>"""
 DOT = {"ok": "#1e6fd9", "zero": "#d93025", "unknown": "#7d858f"}
 _PIN_JS = """<script>if(!window.__kcmErPin){window.__kcmErPin=1;document.addEventListener('click',function(e){
 var b=e.target.closest&&e.target.closest('[data-erpin]');if(!b)return;
 document.querySelectorAll('.kcm-er tr.sel').forEach(function(r){r.classList.remove('sel')});var tr=b.closest('tr');if(tr)tr.classList.add('sel');
 emitEvent('kcm_er_pin',b.getAttribute('data-erpin'));});
 document.addEventListener('keydown',function(e){if(e.key==='Escape'&&document.querySelector('.kcm-er-mappane.big'))emitEvent('kcm_er_esc',1);});}</script>"""
+
+
+_BAR_JS = """<script>if(!window.__kcmErBar){window.__kcmErBar=1;(function(){
+var KEY='kcm_er_left',root=document.documentElement,raf=0;
+function apply(p){root.style.setProperty('--kcm-er-left',p.toFixed(1)+'%');}
+function save(p){try{p===null?localStorage.removeItem(KEY):localStorage.setItem(KEY,p.toFixed(1))}catch(e){}}
+function redraw(){if(raf)return;raf=requestAnimationFrame(function(){raf=0;window.dispatchEvent(new Event('resize'));});}
+function clamp(px,w){return Math.min(Math.max(px,320),Math.max(320,w-376))/w*100;}
+try{var v=parseFloat(localStorage.getItem(KEY));if(v>0&&v<100)apply(v);}catch(e){}
+document.addEventListener('pointerdown',function(e){var bar=e.target.closest&&e.target.closest('.kcm-er-bar');if(!bar||e.button)return;
+ e.preventDefault();var box=bar.parentElement,last=null;bar.classList.add('drag');try{bar.setPointerCapture(e.pointerId)}catch(x){}
+ function move(ev){var r=box.getBoundingClientRect();last=clamp(ev.clientX-r.left-8,r.width);apply(last);redraw();}
+ function up(){document.removeEventListener('pointermove',move);document.removeEventListener('pointerup',up);document.removeEventListener('pointercancel',up);
+  bar.classList.remove('drag');if(last!==null)save(last);redraw();}
+ document.addEventListener('pointermove',move);document.addEventListener('pointerup',up);document.addEventListener('pointercancel',up);});
+document.addEventListener('dblclick',function(e){if(e.target.closest&&e.target.closest('.kcm-er-bar')){root.style.removeProperty('--kcm-er-left');save(null);redraw();}});
+document.addEventListener('keydown',function(e){var bar=e.target.closest&&e.target.closest('.kcm-er-bar');
+ if(!bar||(e.key!=='ArrowLeft'&&e.key!=='ArrowRight'))return;e.preventDefault();var box=bar.parentElement,r=box.getBoundingClientRect();
+ var p=clamp(box.querySelector('.kcm-erwrap').getBoundingClientRect().width+(e.key==='ArrowLeft'?-32:32),r.width);apply(p);save(p);redraw();});
+})();}</script>"""
 
 
 def dot_kind(x: dict, now) -> str:
@@ -151,9 +200,11 @@ def table_html(items: list, now, places: dict | None = None) -> str:
     for x in items:
         pin = (f'<br><button type="button" class="kcm-er-pin" data-erpin="{html.escape(x["id"], quote=True)}">지도에서 보기</button>'
                if places and x["id"] in places else "")
-        cells = [html.escape(x["name"]) + pin, _tel(x["tel"]), *[_bed(x[k]) for k, _ in er.BEDS], _entered(x["at"], now)]
-        kinds = {0: ' class="nm"', 1: ' class="wide"', len(cells) - 1: ' class="wide"'}
-        body += "<tr>" + "".join(f'<td{kinds.get(i, "")} data-l="{titles[i]}">{c}</td>' for i, c in enumerate(cells)) + "</tr>"
+        cells = [f'<span class="nmtxt">{html.escape(x["name"])}</span>{pin}', _tel(x["tel"]), *[_bed(x[k]) + f'<span class="material-icons kcm-er-ic" aria-hidden="true">{BED_ICON[k]}</span>' for k, _ in er.BEDS], _entered(x["at"], now)]
+        kinds = {0: ' class="nm"', 1: ' class="wide"', len(cells) - 1: ' class="wide"',
+                 **{i: ' class="bed"' for i in range(2, 2 + len(er.BEDS))}}
+        short = {len(cells) - 1: "입력"}          # 카드에서 한 줄에 들어가게 (표 머리글은 그대로)
+        body += "<tr>" + "".join(f'<td{kinds.get(i, "")} data-l="{short.get(i, titles[i])}">{c}</td>' for i, c in enumerate(cells)) + "</tr>"
     return f'<table class="kcm-er"><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>'
 
 
@@ -164,6 +215,8 @@ def er_page() -> None:
     layout("er")
     ui.add_css(_CSS)
     ui.add_head_html(_PIN_JS)
+    ui.add_head_html(_SIDO_JS)
+    ui.add_head_html(_BAR_JS)
     st = {"got": None, "busy": False, "seq": 0, "map": None, "pins": {}, "bigbtn": None, "bigstale": None}
 
     with ui.column().classes("w-full gap-3").style("max-width:1600px"):
@@ -174,7 +227,9 @@ def er_page() -> None:
                 '위급한 상황은 <b>119</b>에 연락하세요.</div>').classes("w-full")
         with ui.column().classes("kcm-card w-full gap-2"):
             with ui.row().classes("w-full items-center gap-2"):
-                sido = ui.select(er.SIDO, value=None, label="시 · 도").props("outlined dense").style("min-width:220px")
+                sido = ui.select(SIDO_OPTIONS, value=None, label="시 · 도 (입력해서 찾기)", with_input=True) \
+                    .props('outlined dense behavior=menu').style("min-width:240px")
+                sido.classes(f"kcm-er-sido kcm-nid-{sido.id}")
                 gugun = ui.input("시 · 군 · 구 (선택)", placeholder="예: 강남구").props("outlined dense maxlength=20").style("min-width:220px")
                 btn = ui.button("조회", icon="search", on_click=lambda: search()).props("no-caps unelevated color=primary")
             if not er.api_key():
@@ -185,10 +240,12 @@ def er_page() -> None:
         msg = ui.label("시 · 도를 선택하고 ‘조회’를 누르세요.").classes("text-muted")
         stale = ui.label("").style("color:var(--bad);font-weight:700;font-size:15px")
         stale.set_visibility(False)
-        split = ui.element("div").classes("kcm-er-split")
+        split = ui.element("div").classes("kcm-er-split nomap")          # 결과가 없을 때는 좌우 배치 · 조절 막대를 쓰지 않는다
         with split:
             wrap = ui.element("div").classes("kcm-erwrap")
             wrap.set_visibility(False)
+            ui.element("div").classes("kcm-er-bar").props('role="separator" aria-orientation="vertical" tabindex="0" '
+                                                          'aria-label="목록과 지도의 폭 조절" title="좌우로 끌어 폭 조절 · 두 번 눌러 처음 폭"')
             maparea = ui.column().classes("kcm-er-mappane w-full gap-1")
             maparea.set_visibility(False)
         ui.label("0 이하의 값은 빨간색으로 표시합니다. 음수의 뜻은 활용가이드에 설명이 없으니 전화로 확인하세요.") \
